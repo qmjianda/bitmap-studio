@@ -19,6 +19,8 @@ import {
   valueFromResets,
   rowOfBit,
   validate,
+  nextFreeBase,
+  spanBytes,
   type Issue,
 } from '../model/doc';
 import { parseBigInt, toHex } from '../model/bits';
@@ -223,6 +225,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
         ...src,
         id: newId(),
         name: `${src.name}_COPY`,
+        /* 副本换一个没人占的地址，避免两份位图落在同一段地址上 */
+        base: nextFreeBase(state.doc.bitmaps, spanBytes(src)),
         fields: src.fields.map((f) => ({ ...f, id: newId() })),
         value: src.value,
       };

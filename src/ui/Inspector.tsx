@@ -5,9 +5,13 @@ import {
   endsInRow,
   exportPayload,
   fieldRect,
+  formatAddr,
   freeRanges,
+  nextFreeBase,
+  overlappingBitmaps,
   parseEnums,
   rowOfBit,
+  spanBytes,
   totalBits,
   usedBits,
 } from '../model/doc';
@@ -84,7 +88,7 @@ export function Inspector() {
 /* -------------------------------- 位图属性 -------------------------------- */
 
 function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
-  const { dispatch } = useEditor();
+  const { state, dispatch } = useEditor();
   const [confirmDel, setConfirmDel] = useState(false);
   const total = totalBits(bitmap);
   const used = usedBits(bitmap);
@@ -114,6 +118,15 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
     }
   };
 
+  const addrStart = parseBigInt(bitmap.base);
+  const addrSpan = spanBytes(bitmap);
+  const addrHint =
+    addrStart === null
+      ? '十六进制，如 0x40011000'
+      : `${formatAddr(addrStart)} – ${formatAddr(addrStart + BigInt(addrSpan - 1))} · ${addrSpan} B（${bitmap.rows} 行 × ${bitmap.bitsPerRow} 位）`;
+  const clash = overlappingBitmaps(bitmap, state.doc.bitmaps);
+  const addrClash = clash.length > 0 ? `地址和 ${clash.map((r) => r.name).join('、')} 重叠了` : undefined;
+
   return (
     <div className="insp-stack">
       <section className="insp-section">
@@ -121,16 +134,28 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
         <FieldRow label="名称">
           <TextInput value={bitmap.name} onCommit={(v) => v.trim() && patch({ name: v.trim() }, '重命名位图')} selectOnFocus />
         </FieldRow>
-        <FieldRow label="基址" hint="十六进制，如 0x40011000">
-          <TextInput
-            mono
-            value={bitmap.base}
-            validate={(v) => (parseBigInt(v) === null ? '需要合法的地址' : '')}
-            onCommit={(v) => {
-              const n = parseBigInt(v);
-              if (n !== null) patch({ base: '0x' + n.toString(16).toUpperCase() }, '修改基址');
-            }}
-          />
+        <FieldRow label="基址" hint={addrHint} error={addrClash}>
+          <div className="base-row">
+            <TextInput
+              mono
+              value={bitmap.base}
+              validate={(v) => (parseBigInt(v) === null ? '需要合法的地址' : '')}
+              onCommit={(v) => {
+                const n = parseBigInt(v);
+                if (n !== null) patch({ base: '0x' + n.toString(16).toUpperCase() }, '修改基址');
+              }}
+            />
+            <Button
+              size="sm"
+              icon="wand"
+              onClick={() =>
+                patch({ base: nextFreeBase(state.doc.bitmaps, spanBytes(bitmap), { exceptId: bitmap.id }) }, '推算基址')
+              }
+              title="按现有位图的地址往后推算一个没被占用的基址"
+            >
+              推算
+            </Button>
+          </div>
         </FieldRow>
         <FieldRow label="描述">
           <textarea

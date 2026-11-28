@@ -44,6 +44,7 @@ check('新建菜单弹出', !!menu, menu ? `${menu.children.length} 项` : '');
 await click(byText('.menu button', '空白位图'));
 check('位图数量 +1', qa('.side-item').length === 3, `got ${qa('.side-item').length}`);
 check('新位图被激活', docName().includes('未命名') || qa('.side-item')[2]?.className.includes('is-active'), docName().slice(0, 20));
+check('新建位图自动分配基址', (q('.base-row input')?.value ?? '') === '0x40020004', q('.base-row input')?.value ?? '(none)');
 
 /* 5. 每行位数 8 → 4 行 */
 await click(byText('.segmented-item', '8'));
@@ -55,6 +56,7 @@ await click(byText('.segmented-item', '32'));
 await click(byText('.template-card', 'DMA_CH'));
 check('模板使位图 +1', qa('.side-item').length === 4, `got ${qa('.side-item').length}`);
 check('DMA_CH 已激活 2 行', docName().includes('DMA_CH') && qa('.grid-row').length === 2, `${docName().slice(0, 20)} / ${qa('.grid-row').length} 行`);
+check('模板地址空闲时保留原基址', (q('.base-row input')?.value ?? '') === '0x40026000', q('.base-row input')?.value ?? '');
 
 /* 7. 值解码（只读） */
 await click(byText('.bp-tab', '值解码'));

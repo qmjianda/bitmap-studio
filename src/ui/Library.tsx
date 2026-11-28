@@ -4,10 +4,13 @@ import {
   bitmapFromTemplate,
   createBitmap,
   exportPayload,
+  nextFreeBase,
+  overlappingBitmaps,
+  spanBytes,
   TEMPLATES,
   totalBits,
 } from '../model/doc';
-import { useEditor } from '../store/editor';
+import { makeNotice, useEditor } from '../store/editor';
 import { IconButton, Menu, type MenuItemDef } from './primitives';
 
 function uniqueBitmapName(existing: Bitmap[], base: string): string {
@@ -28,20 +31,36 @@ export function Library() {
   const bitmaps = state.doc.bitmaps;
 
   const addBlank = () => {
-    const base = createBitmap({
+    const rows = 1;
+    const bitsPerRow = 32;
+    const bitmap = createBitmap({
       name: uniqueBitmapName(bitmaps, 'NEW_REG'),
       desc: '',
-      base: '0x0',
-      rows: 1,
-      bitsPerRow: 32,
+      /* 地址不再从 0x0 起步：直接落在现有位图之后的第一个空位 */
+      base: nextFreeBase(bitmaps, (rows * bitsPerRow) / 8),
+      rows,
+      bitsPerRow,
       bitOrder: 'msb',
     });
-    dispatch({ t: 'bitmap/add', bitmap: base });
+    dispatch({ t: 'bitmap/add', bitmap });
   };
 
   const addTemplate = (t: (typeof TEMPLATES)[number]) => {
-    const b = bitmapFromTemplate(t);
-    dispatch({ t: 'bitmap/add', bitmap: { ...b, name: uniqueBitmapName(bitmaps, b.name) } });
+    const draft = bitmapFromTemplate(t);
+    const clash = overlappingBitmaps(draft, bitmaps);
+    let placed = draft;
+    if (clash.length > 0) {
+      const base = nextFreeBase(bitmaps, spanBytes(draft));
+      placed = { ...draft, base };
+      dispatch({
+        t: 'notice',
+        notice: makeNotice(
+          `模板默认地址 ${t.base} 已被占用，已放到 ${base}`,
+          'info',
+        ),
+      });
+    }
+    dispatch({ t: 'bitmap/add', bitmap: { ...placed, name: uniqueBitmapName(bitmaps, placed.name) } });
     setAddOpen(null);
   };
 

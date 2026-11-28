@@ -89,6 +89,71 @@ export function freeRanges(b: Bitmap): Range[] {
   return out;
 }
 
+/* ============================ 地址 ============================ */
+
+/** 一行占几个字节：8 位一行就是 1 字节，32 位一行就是 4 字节 */
+export const rowBytes = (b: Bitmap): number => Math.max(1, Math.round(b.bitsPerRow / 8));
+
+/** 整个位图占用的地址跨度（字节）= 行数 × 每行字节数 */
+export const spanBytes = (b: Bitmap): number => Math.max(1, b.rows) * rowBytes(b);
+
+/** 地址统一按 0x + 大写、至少 8 位显示 */
+export function formatAddr(v: bigint): string {
+  const hex = v.toString(16).toUpperCase();
+  return '0x' + hex.padStart(Math.max(8, hex.length), '0');
+}
+
+export type AddrRange = { id: string; name: string; start: bigint; end: bigint };
+
+/** 现有位图各自占用的地址区间（end 不含），按起始地址升序 */
+export function addrRanges(all: Bitmap[], exceptId?: string): AddrRange[] {
+  const out: AddrRange[] = [];
+  for (const b of all) {
+    if (b.id === exceptId) continue;
+    const start = parseBigInt(b.base);
+    if (start === null || start < 0n) continue;
+    out.push({ id: b.id, name: b.name, start, end: start + BigInt(spanBytes(b)) });
+  }
+  return out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+}
+
+/** b 的地址区间和谁撞了（不含自己） */
+export function overlappingBitmaps(b: Bitmap, all: Bitmap[]): AddrRange[] {
+  const start = parseBigInt(b.base);
+  if (start === null || start < 0n) return [];
+  const end = start + BigInt(spanBytes(b));
+  return addrRanges(all, b.id).filter((r) => r.start < end && start < r.end);
+}
+
+/**
+ * 推算下一个空闲基址：从已有位图的最末端往上找，按 4 字节对齐，
+ * 遇到空洞就填、填不下就继续往后推。文档为空时给一个常见的片上外设起始地址。
+ */
+export function nextFreeBase(
+  all: Bitmap[],
+  span: number,
+  opts: { exceptId?: string; floor?: bigint } = {},
+): string {
+  const align = 4n;
+  const size = BigInt(Math.max(1, span));
+  const ranges = addrRanges(all, opts.exceptId);
+  let start = opts.floor ?? (ranges.length > 0 ? ranges[0].start : 0x40000000n);
+  for (const r of ranges) {
+    if (r.end > start) start = r.end;
+  }
+  start = ((start + align - 1n) / align) * align;
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const r of ranges) {
+      if (r.start < start + size && start < r.end) {
+        start = ((r.end + align - 1n) / align) * align;
+        moved = true;
+      }
+    }
+  }
+  return formatAddr(start);
+}
+
 /* ============================ 校验 ============================ */
 
 export type IssueLevel = 'error' | 'warn' | 'info';

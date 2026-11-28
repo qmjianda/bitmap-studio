@@ -2886,3 +2886,15 @@ body.is-row-resizing {
   font-size: 10px;
   color: var(--text-4);
 }
+
+/* 基址：输入框 + 推算按钮 */
+.base-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.base-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
