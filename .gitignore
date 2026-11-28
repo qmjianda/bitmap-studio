@@ -12,3 +12,5 @@ shot*.png
 *.tmp
 tsconfig.tsbuildinfo
 MVP.md
+live*.png
+crop*.png
