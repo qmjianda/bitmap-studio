@@ -2626,6 +2626,7 @@ body.is-row-resizing {
    ========================================================================== */
 
 .parse {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2832,4 +2833,56 @@ body.is-row-resizing {
   font-size: 9px;
   letter-spacing: 0.04em;
   vertical-align: 1px;
+}
+
+/* 寄存器名补全：贴着光标的建议列表 */
+.parse-suggest {
+  position: absolute;
+  z-index: 40;
+  min-width: 196px;
+  max-width: 320px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 22px rgba(16, 24, 40, 0.13);
+}
+
+.parse-suggest-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.parse-suggest-item.is-active {
+  background: #eaf1fe;
+}
+
+.parse-suggest-name {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.parse-suggest-meta {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-4);
+  white-space: nowrap;
+}
+
+.parse-suggest-hint {
+  padding: 3px 7px 1px;
+  font-size: 10px;
+  color: var(--text-4);
 }

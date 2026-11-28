@@ -46,6 +46,16 @@ export default async function (cdp) {
   out.docValueSame = (await cdp.eval(`document.querySelector('.vb-input input').value`)) === docValueBefore;
   out.lsSameWhileParsing = (await cdp.eval(`localStorage.getItem('bitmapstudio.v3')`)) === lsBefore;
 
+  /* 寄存器名补全 */
+  await type('UA');
+  out.sugItems = await cdp.eval(`document.querySelectorAll('.parse-suggest-item').length`);
+  out.sugFirst = await cdp.eval(`document.querySelector('.parse-suggest-name')?.textContent ?? ''`);
+  await cdp.key('Enter');
+  out.afterEnter = await cdp.eval(`document.querySelector('.parse-input').value`);
+  out.sugGone = await cdp.eval(`!document.querySelector('.parse-suggest')`);
+  await type('UART_CTRL = 0x');
+  out.sugInsideValue = await cdp.eval(`!!document.querySelector('.parse-suggest')`);
+
   /* 裸数字：双读数与切换 */
   await type('100013');
   out.ambNote = await cdp.eval(`document.querySelector('.parse-note')?.textContent ?? ''`);

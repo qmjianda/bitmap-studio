@@ -6,6 +6,7 @@ import type { LooseBasis, LooseValue } from '../model/loose';
 import { parseBigInt, toHex } from '../model/bits';
 import { totalBits } from '../model/doc';
 import { makeNotice, useEditor } from '../store/editor';
+import getCaretCoordinates from 'textarea-caret';
 import { useView } from './view';
 import { Badge, Button, Icon, Modal, Segmented } from './primitives';
 
@@ -45,6 +46,16 @@ type Resolution =
   | { kind: 'current' }
   | { kind: 'hit'; bitmap: Bitmap; via: 'name' | 'base' }
   | { kind: 'miss'; label: string; address: boolean; suggestion: string | null };
+
+type SugState = {
+  items: Bitmap[];
+  token: string;
+  index: number;
+  start: number;
+  end: number;
+  top: number;
+  left: number;
+};
 
 const normalizeLabel = (s: string): string => (s ?? '').trim().toLowerCase();
 
@@ -95,6 +106,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
   const { format, setFormat } = useView();
   const [text, setText] = useState('');
   const [prefer, setPrefer] = useState<Prefer>('hex');
+  const [sug, setSug] = useState<SugState | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -103,10 +115,69 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
     return () => window.clearTimeout(t);
   }, [open]);
 
+  /* 寄存器名补全：只在行首标识符上触发，值区域不打扰 */
+  const syncSug = (el: HTMLTextAreaElement) => {
+    if (el.selectionStart !== el.selectionEnd) {
+      setSug(null);
+      return;
+    }
+    const caret = el.selectionStart;
+    const m = /(?:^|\n)[ \t]*([A-Za-z_][A-Za-z0-9_]*)$/.exec(el.value.slice(0, caret));
+    if (!m) {
+      setSug(null);
+      return;
+    }
+    const token = m[1];
+    const lower = token.toLowerCase();
+    const items = state.doc.bitmaps
+      .filter((b) => b.name.toLowerCase().startsWith(lower) && b.name.toLowerCase() !== lower)
+      .slice(0, 6);
+    if (items.length === 0) {
+      setSug(null);
+      return;
+    }
+    let top = 0;
+    let left = 0;
+    let height = 16;
+    try {
+      const c = getCaretCoordinates(el, caret);
+      top = c.top;
+      left = c.left;
+      height = c.height;
+    } catch {
+      /* jsdom 没有真实布局：菜单停在输入框左上角即可 */
+    }
+    setSug({
+      items,
+      token,
+      index: 0,
+      start: caret - token.length,
+      end: caret,
+      top: top + height - el.scrollTop + 2,
+      left: Math.max(0, left - el.scrollLeft),
+    });
+  };
+
+  const acceptSug = (at?: number) => {
+    if (!sug) return;
+    const target = sug.items[at ?? sug.index];
+    if (!target) return;
+    const next = text.slice(0, sug.start) + target.name + text.slice(sug.end);
+    const caret = sug.start + target.name.length;
+    setText(next);
+    setSug(null);
+    requestAnimationFrame(() => {
+      const el = areaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
+
   const lines = useMemo(() => parseLooseLines(text, LIMIT), [text]);
   const allLines = useMemo(() => (text ?? '').split(/\r?\n/).filter((l) => l.trim()).length, [text]);
   const okLines = lines.filter((l) => l.ok);
-  const badLines = lines.filter((l) => !l.ok);
+  const badLines = lines.filter((l) => !l.ok && !(sug && l.raw.trim() === sug.token));
   const ambiguous = okLines.some((l) => l.candidates.length > 1);
 
   /* 寄存器名：能对上就用那个位图；对不上就报错，绝不悄悄拿当前位图去解读 */
@@ -232,10 +303,55 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
           value={text}
           placeholder={PLACEHOLDER}
           spellCheck={false}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            syncSug(e.target);
+          }}
+          onKeyDown={(e) => {
+            if (!sug) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              const dir = e.key === 'ArrowDown' ? 1 : -1;
+              setSug({ ...sug, index: (sug.index + dir + sug.items.length) % sug.items.length });
+            } else if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault();
+              acceptSug();
+            }
+          }}
+          onBlur={() => setSug(null)}
+          onScroll={() => setSug(null)}
           aria-label="要解析的寄存器值"
+          aria-autocomplete="list"
           rows={5}
         />
+        {sug ? (
+          <div
+            className="parse-suggest"
+            style={{ top: sug.top, left: sug.left }}
+            role="listbox"
+            aria-label="寄存器名建议"
+          >
+            {sug.items.map((b, i) => (
+              <button
+                key={b.id}
+                type="button"
+                role="option"
+                aria-selected={i === sug.index}
+                className={'parse-suggest-item' + (i === sug.index ? ' is-active' : '')}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  acceptSug(i);
+                }}
+              >
+                <span className="parse-suggest-name">{b.name}</span>
+                <span className="parse-suggest-meta">
+                  {b.base} · {totalBits(b)} 位
+                </span>
+              </button>
+            ))}
+            <div className="parse-suggest-hint">↑↓ 选择 · Enter 插入</div>
+          </div>
+        ) : null}
         <div className="parse-bar">
           {ambiguous ? (
             <>
@@ -437,7 +553,12 @@ function PivotTable({
                 {cells.map((d) => (
                   <td key={d.field.id} className="num mono" title={`${d.field.name} = ${d.hex}`}>
                     {d.signed ?? d.text}
-                    {d.enumLabel ? <span className="enum-name">{d.enumLabel}</span> : null}
+                    {d.enumLabel ? (
+                      <>
+                        {' '}
+                        <span className="enum-name">{d.enumLabel}</span>
+                      </>
+                    ) : null}
                   </td>
                 ))}
               </tr>
