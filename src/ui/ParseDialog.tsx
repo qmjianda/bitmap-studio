@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bitmap, Format } from '../model/types';
 import { bitUsage, decodeFields } from '../model/decode';
 import { parseLooseLines } from '../model/loose';
-import type { LooseValue } from '../model/loose';
-import { toHex } from '../model/bits';
+import type { LooseBasis, LooseValue } from '../model/loose';
+import { parseBigInt, toHex } from '../model/bits';
 import { totalBits } from '../model/doc';
 import { makeNotice, useEditor } from '../store/editor';
 import { useView } from './view';
@@ -34,7 +34,61 @@ interface ResolvedRow {
   value: bigint;
   target: Bitmap;
   fits: boolean;
+  /** 这行数值最终按哪种进制理解 */
+  basis: LooseBasis;
+  /** 该行是否属于「裸数字有两种读法」的情况 */
+  ambiguousValue: boolean;
 }
+
+/** 一行里的寄存器名最终怎么解 */
+type Resolution =
+  | { kind: 'current' }
+  | { kind: 'hit'; bitmap: Bitmap; via: 'name' | 'base' }
+  | { kind: 'miss'; label: string; address: boolean; suggestion: string | null };
+
+const normalizeLabel = (s: string): string => (s ?? '').trim().toLowerCase();
+
+const ADDRESS_LIKE = /^(0x[0-9a-f]+|\d{5,})$/i;
+
+const levenshtein = (a: string, b: string): number => {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (!m || !n) return Math.max(m, n);
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i += 1) {
+    const cur = [i, ...Array<number>(n).fill(0)];
+    for (let j = 1; j <= n; j += 1) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+};
+
+const suggestName = (key: string, bitmaps: Bitmap[]): string | null => {
+  let best: { name: string; d: number } | null = null;
+  for (const b of bitmaps) {
+    const d = levenshtein(key, normalizeLabel(b.name));
+    if (!best || d < best.d) best = { name: b.name, d };
+  }
+  if (!best) return null;
+  return best.d <= Math.max(1, Math.floor(key.length / 3)) ? best.name : null;
+};
+
+const resolveLabel = (label: string, bitmaps: Bitmap[]): Resolution => {
+  const key = normalizeLabel(label);
+  if (!key) return { kind: 'current' };
+  const named = bitmaps.find((b) => normalizeLabel(b.name) === key);
+  if (named) return { kind: 'hit', bitmap: named, via: 'name' };
+  const base = parseBigInt(key);
+  if (base !== null) {
+    const hit = bitmaps.find((b) => parseBigInt(b.base) === base);
+    if (hit) return { kind: 'hit', bitmap: hit, via: 'base' };
+  }
+  const address = ADDRESS_LIKE.test(key);
+  return { kind: 'miss', label: label.trim(), address, suggestion: address ? null : suggestName(key, bitmaps) };
+};
 
 export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { state, dispatch, bitmap } = useEditor();
@@ -55,28 +109,29 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
   const badLines = lines.filter((l) => !l.ok);
   const ambiguous = okLines.some((l) => l.candidates.length > 1);
 
-  /* 标签能对上别的寄存器时，按那个寄存器的字段解读 */
-  const resolve = (label: string): Bitmap | null => {
-    const key = label.trim().toLowerCase();
-    if (!key) return null;
-    return (
-      state.doc.bitmaps.find((b) => b.name.trim().toLowerCase() === key) ??
-      state.doc.bitmaps.find((b) => b.base.trim().toLowerCase() === key) ??
-      null
-    );
-  };
+  /* 寄存器名：能对上就用那个位图；对不上就报错，绝不悄悄拿当前位图去解读 */
+  const resolutions = okLines.map((line) => ({ line, res: resolveLabel(line.label, state.doc.bitmaps) }));
+  const misses = resolutions.filter(
+    (x): x is { line: (typeof okLines)[number]; res: Extract<Resolution, { kind: 'miss' }> } => x.res.kind === 'miss',
+  );
 
-  const rows: ResolvedRow[] = okLines.map((line) => {
+  const rows: ResolvedRow[] = resolutions.flatMap(({ line, res }) => {
+    if (res.kind === 'miss') return [];
+    const target = res.kind === 'hit' ? res.bitmap : bitmap;
+    if (!target) return [];
     const chosen = pick(line.candidates, prefer) as LooseValue;
-    const target = resolve(line.label) ?? bitmap;
-    const fits = !!target && chosen.value >= 0n && chosen.value < 1n << BigInt(totalBits(target));
-    return {
-      label: line.label || '当前值',
-      raw: line.raw,
-      value: chosen.value,
-      target: target as Bitmap,
-      fits,
-    };
+    const fits = chosen.value >= 0n && chosen.value < 1n << BigInt(totalBits(target));
+    return [
+      {
+        label: line.label || '当前值',
+        raw: line.raw,
+        value: chosen.value,
+        target,
+        fits,
+        basis: chosen.basis,
+        ambiguousValue: line.candidates.length > 1,
+      },
+    ];
   });
 
   const single = rows.length === 1 ? rows[0] : null;
@@ -144,7 +199,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
       <span className="parse-foot-hint">
         {lines.length === 0
           ? '粘贴数值后自动解析'
-          : `${rows.length} 个数值${badLines.length ? ` · ${badLines.length} 行无法解析` : ''}${allLines > LIMIT ? ` · 只取前 ${LIMIT} 行` : ''}`}
+          : `${rows.length} 个数值${badLines.length ? ` · ${badLines.length} 行无法解析` : ''}${misses.length ? ` · ${misses.length} 个寄存器名对不上` : ''}${allLines > LIMIT ? ` · 只取前 ${LIMIT} 行` : ''}`}
       </span>
       <span className="parse-foot-spring" />
       <Button size="sm" icon="copy" onClick={copy} disabled={!rows.length}>
@@ -182,17 +237,26 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
           rows={5}
         />
         <div className="parse-bar">
-          <Segmented<Prefer>
-            value={prefer}
-            options={[
-              { value: 'hex', label: '裸数字视为 HEX' },
-              { value: 'dec', label: '视为 DEC' },
-            ]}
-            onChange={setPrefer}
-            size="sm"
-            ariaLabel="裸数字的进制"
-          />
-          <span className="parse-bar-sep" />
+          {ambiguous ? (
+            <>
+              <span
+                className="parse-basis-switch"
+                title="不带 0x / 0b 前缀的纯数字（如 100013）按 HEX 或 DEC 读都合法，这里决定按哪一种"
+              >
+                <Segmented<Prefer>
+                  value={prefer}
+                  options={[
+                    { value: 'hex', label: '裸数字按 HEX' },
+                    { value: 'dec', label: '按 DEC' },
+                  ]}
+                  onChange={setPrefer}
+                  size="sm"
+                  ariaLabel="裸数字的进制"
+                />
+              </span>
+              <span className="parse-bar-sep" />
+            </>
+          ) : null}
           <Segmented<Format>
             value={format}
             options={[
@@ -205,7 +269,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
             ariaLabel="解析值显示格式"
           />
           <span className="parse-bar-spring" />
-          {ambiguous ? <span className="parse-note">同一串数字有两种读法，左边的开关决定用哪个</span> : null}
+          {ambiguous ? <span className="parse-note">这串数字按 HEX 或 DEC 读都成立，左边的开关决定用哪个</span> : null}
         </div>
 
         {badLines.length ? (
@@ -218,6 +282,24 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
               </li>
             ))}
             {badLines.length > 5 ? <li className="dim">还有 {badLines.length - 5} 行…</li> : null}
+          </ul>
+        ) : null}
+
+        {misses.length ? (
+          <ul className="parse-errors">
+            {misses.slice(0, 5).map(({ line, res }, i) => (
+              <li key={`${line.raw}-miss-${i}`}>
+                <Icon name="alert" />
+                <code className="mono">{line.raw}</code>
+                <span className="dim">{res.address ? '没有登记这个地址的位图' : '没有这个寄存器'}</span>
+                {res.suggestion ? (
+                  <span className="dim">
+                    · 是不是 <b className="mono">{res.suggestion}</b>？
+                  </span>
+                ) : null}
+              </li>
+            ))}
+            {misses.length > 5 ? <li className="dim">还有 {misses.length - 5} 行…</li> : null}
           </ul>
         ) : null}
 
@@ -345,6 +427,11 @@ function PivotTable({
               <tr key={`${r.raw}-${i}`}>
                 <td className="cell-name">
                   <span className="cell-name-text">{r.label}</span>
+                  {r.ambiguousValue ? (
+                    <span className="parse-basis" title="这串数字按 HEX / DEC 都合法，已按上面选定的读法解析">
+                      {r.basis.toUpperCase()}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="num mono">{toHex(r.value, totalBits(group.bitmap))}</td>
                 {cells.map((d) => (

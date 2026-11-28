@@ -50,7 +50,7 @@ export default async function (cdp) {
   await type('100013');
   out.ambNote = await cdp.eval(`document.querySelector('.parse-note')?.textContent ?? ''`);
   out.ambHex = await cdp.eval(`document.querySelector('.parse-head-hex')?.textContent ?? ''`);
-  const decBtn = await center('.segmented-item', '视为 DEC');
+  const decBtn = await center('.segmented-item', '按 DEC');
   out.decSwitch = await clickAt(decBtn);
   out.ambHexDec = await cdp.eval(`document.querySelector('.parse-head-hex')?.textContent ?? ''`);
 
@@ -61,6 +61,18 @@ export default async function (cdp) {
   out.alignedBaud = await cdp.eval(
     `(() => { const heads=[...document.querySelectorAll('.parse-group')][0].querySelectorAll('.parse-pivot thead th'); const idx=[...heads].findIndex(h=>h.textContent.trim()==='BAUD_DIV'); const tr=[...document.querySelectorAll('.parse-group')][0].querySelector('.parse-pivot tbody tr'); return {idx, cell: tr.children[idx]?.textContent?.trim() ?? ''}; })()`,
   );
+
+  /* 寄存器名：大小写/空格宽容、未知名报错并给建议、未登记地址报错 */
+  await type('  uart_ctrl   = 0x00100013');
+  out.nameLoose = await cdp.eval(`document.querySelectorAll('.parse-table tbody tr').length`);
+  out.basisSwitchOnUnknown = await cdp.eval(`!!document.querySelector('.parse-basis-switch')`);
+
+  await type('UART_CTRLY = 0x00100013');
+  out.missRows = await cdp.eval(`document.querySelectorAll('.parse-table tbody tr').length`);
+  out.missText = await cdp.eval(`document.querySelector('.parse-errors li')?.innerText.replace(/\\s+/g,' ').trim() ?? ''`);
+
+  await type('0x40012000 = 0x00000001');
+  out.addrMiss = await cdp.eval(`document.querySelector('.parse-errors li')?.innerText.replace(/\\s+/g,' ').trim() ?? ''`);
 
   /* 错误行 + 越界 */
   await type('0x00100013\nzzz-qqq\n0x100000013');
