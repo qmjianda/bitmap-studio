@@ -1,0 +1,28 @@
+{
+  "name": "bitmap-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "BitMap Studio — 位图 / 寄存器字段编辑器（源码为 Vite + React + TS，发布为单 HTML）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "bash scripts/test.sh",
+    "audit": "node scripts/audit.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "jsdom": "^29.1.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

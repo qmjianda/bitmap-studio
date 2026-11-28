@@ -1,0 +1,163 @@
+{
+  "app": "bitmap-studio",
+  "schemaVersion": 3,
+  "exportedAt": "2026-11-28T12:20:55.419Z",
+  "bitmaps": [
+    {
+      "id": "fmx0dpknx1ds7i",
+      "name": "UART_CTRL",
+      "desc": "串口控制寄存器：使能、工作模式、校验、停止位、波特率分频。",
+      "base": "0x40011000",
+      "bitsPerRow": 32,
+      "rows": 1,
+      "bitOrder": "msb",
+      "value": "0x00100013",
+      "fields": [
+        {
+          "id": "fmx0dpknx2p1cx",
+          "name": "ENABLE",
+          "startBit": 0,
+          "width": 1,
+          "type": "flag",
+          "access": "RW",
+          "reset": "0x1",
+          "desc": "模块使能",
+          "enums": ""
+        },
+        {
+          "id": "fmx0dpknx3zgty",
+          "name": "MODE",
+          "startBit": 1,
+          "width": 3,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "工作模式",
+          "enums": "IDLE=0\nTX_ONLY=1\nRX_ONLY=2\nLOOPBACK=3"
+        },
+        {
+          "id": "fmx0dpknx4eyxw",
+          "name": "PARITY",
+          "startBit": 4,
+          "width": 1,
+          "type": "flag",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "校验使能",
+          "enums": ""
+        },
+        {
+          "id": "fmx0dpknx5afcs",
+          "name": "STOP",
+          "startBit": 5,
+          "width": 2,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x1",
+          "desc": "停止位长度：0=1bit，1=2bit",
+          "enums": ""
+        },
+        {
+          "id": "fmx0dpknx6bum8",
+          "name": "RSVD",
+          "startBit": 7,
+          "width": 9,
+          "type": "reserved",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "保留",
+          "enums": ""
+        },
+        {
+          "id": "fmx0dpknx7xuiv",
+          "name": "BAUD_DIV",
+          "startBit": 16,
+          "width": 16,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0010",
+          "desc": "波特率分频系数",
+          "enums": ""
+        }
+      ]
+    },
+    {
+      "id": "fmx0dpknx8iqg9",
+      "name": "GPIO_CFG",
+      "desc": "GPIO 配置寄存器：4 路引脚模式 + 输出掩码。",
+      "base": "0x40020000",
+      "bitsPerRow": 32,
+      "rows": 1,
+      "bitOrder": "msb",
+      "value": "0xFFFF0014",
+      "fields": [
+        {
+          "id": "fmx0dpknx97ra3",
+          "name": "PIN0_MODE",
+          "startBit": 0,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "引脚 0 模式",
+          "enums": "INPUT=0\nOUTPUT=1\nAF=2\nANALOG=3"
+        },
+        {
+          "id": "fmx0dpknxao2sj",
+          "name": "PIN1_MODE",
+          "startBit": 2,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x1",
+          "desc": "引脚 1 模式",
+          "enums": "INPUT=0\nOUTPUT=1\nAF=2\nANALOG=3"
+        },
+        {
+          "id": "fmx0dpknxbuqcy",
+          "name": "PIN2_MODE",
+          "startBit": 4,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x1",
+          "desc": "引脚 2 模式",
+          "enums": "INPUT=0\nOUTPUT=1\nAF=2\nANALOG=3"
+        },
+        {
+          "id": "fmx0dpknxc9u0p",
+          "name": "PIN3_MODE",
+          "startBit": 6,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "引脚 3 模式",
+          "enums": "INPUT=0\nOUTPUT=1\nAF=2\nANALOG=3"
+        },
+        {
+          "id": "fmx0dpknxdghot",
+          "name": "RSVD",
+          "startBit": 8,
+          "width": 8,
+          "type": "reserved",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "",
+          "enums": ""
+        },
+        {
+          "id": "fmx0dpknxeas35",
+          "name": "PIN_MASK",
+          "startBit": 16,
+          "width": 16,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0xFFFF",
+          "desc": "输出引脚掩码",
+          "enums": ""
+        }
+      ]
+    }
+  ]
+}

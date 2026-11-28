@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.npm-cache/
+.pnpm-store/
+*.log
+.DS_Store
+preview*.png
+.ed*/
+.ed1/
+.ed2/
+shot*.png
+*.tmp
+tsconfig.tsbuildinfo
+MVP.md

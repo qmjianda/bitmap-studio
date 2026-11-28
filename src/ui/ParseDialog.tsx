@@ -1,0 +1,363 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Bitmap, Format } from '../model/types';
+import { bitUsage, decodeFields } from '../model/decode';
+import { parseLooseLines } from '../model/loose';
+import type { LooseValue } from '../model/loose';
+import { toHex } from '../model/bits';
+import { totalBits } from '../model/doc';
+import { makeNotice, useEditor } from '../store/editor';
+import { useView } from './view';
+import { Badge, Button, Icon, Modal, Segmented } from './primitives';
+
+const LIMIT = 50;
+
+const PLACEHOLDER = `0x00100013
+UART_CTRL = 0x00100013
+0x40011000: 0x00100013   // 写地址也可以
+
+裸写 00100013 也行，下面可以选按 HEX 还是 DEC 理解。`;
+
+type Prefer = 'hex' | 'dec';
+
+const pick = (candidates: LooseValue[], prefer: Prefer): LooseValue | null => {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  return candidates.find((c) => c.basis === prefer) ?? candidates[0];
+};
+
+const rangeText = (startBit: number, width: number): string =>
+  width <= 1 ? String(startBit) : `${startBit + width - 1}:${startBit}`;
+
+interface ResolvedRow {
+  label: string;
+  raw: string;
+  value: bigint;
+  target: Bitmap;
+  fits: boolean;
+}
+
+export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { state, dispatch, bitmap } = useEditor();
+  const { format, setFormat } = useView();
+  const [text, setText] = useState('');
+  const [prefer, setPrefer] = useState<Prefer>('hex');
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => areaRef.current?.focus(), 30);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  const lines = useMemo(() => parseLooseLines(text, LIMIT), [text]);
+  const allLines = useMemo(() => (text ?? '').split(/\r?\n/).filter((l) => l.trim()).length, [text]);
+  const okLines = lines.filter((l) => l.ok);
+  const badLines = lines.filter((l) => !l.ok);
+  const ambiguous = okLines.some((l) => l.candidates.length > 1);
+
+  /* 标签能对上别的寄存器时，按那个寄存器的字段解读 */
+  const resolve = (label: string): Bitmap | null => {
+    const key = label.trim().toLowerCase();
+    if (!key) return null;
+    return (
+      state.doc.bitmaps.find((b) => b.name.trim().toLowerCase() === key) ??
+      state.doc.bitmaps.find((b) => b.base.trim().toLowerCase() === key) ??
+      null
+    );
+  };
+
+  const rows: ResolvedRow[] = okLines.map((line) => {
+    const chosen = pick(line.candidates, prefer) as LooseValue;
+    const target = resolve(line.label) ?? bitmap;
+    const fits = !!target && chosen.value >= 0n && chosen.value < 1n << BigInt(totalBits(target));
+    return {
+      label: line.label || '当前值',
+      raw: line.raw,
+      value: chosen.value,
+      target: target as Bitmap,
+      fits,
+    };
+  });
+
+  const single = rows.length === 1 ? rows[0] : null;
+  const groups = (() => {
+    const map = new Map<string, { bitmap: Bitmap; rows: ResolvedRow[] }>();
+    for (const r of rows) {
+      if (!r.target) continue;
+      const hit = map.get(r.target.id);
+      if (hit) hit.rows.push(r);
+      else map.set(r.target.id, { bitmap: r.target, rows: [r] });
+    }
+    return [...map.values()];
+  })();
+
+  const decoded = single ? decodeFields(single.target, single.value, format) : [];
+  const usage = single ? bitUsage(single.target, single.value) : null;
+
+  const toTsv = (): string => {
+    if (!rows.length) return '';
+    if (single) {
+      const head = ['字段', '位段', '位宽', '原始值', '解析值', '枚举', '复位'];
+      const body = decoded.map((d) => [
+        d.field.name,
+        rangeText(d.field.startBit, d.field.width),
+        String(d.field.width),
+        d.hex,
+        d.signed ?? d.text,
+        d.enumLabel ?? '',
+        d.isReset ? '= 复位' : '≠ 复位',
+      ]);
+      return [head, ...body].map((r) => r.join('\t')).join('\n');
+    }
+    const parts: string[] = [];
+    for (const g of groups) {
+      parts.push(`# ${g.bitmap.name} @ ${g.bitmap.base}`);
+      const head = ['输入', '值', ...g.bitmap.fields.map((f) => f.name)];
+      const body = g.rows.map((r) => {
+        const row = decodeFields(g.bitmap, r.value, format);
+        return [r.label, toHex(r.value, totalBits(g.bitmap)), ...row.map((d) => d.enumLabel ?? d.signed ?? d.text)];
+      });
+      parts.push([head, ...body].map((r) => r.join('\t')).join('\n'));
+    }
+    return parts.join('\n\n');
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(toTsv());
+      dispatch({ t: 'notice', notice: makeNotice('已复制解析结果', 'success') });
+    } catch {
+      dispatch({ t: 'notice', notice: makeNotice('剪贴板不可用，请手动选中表格复制', 'error') });
+    }
+  };
+
+  const apply = () => {
+    if (!single) return;
+    if (single.target.id !== bitmap?.id) dispatch({ t: 'bitmap/activate', id: single.target.id });
+    dispatch({ t: 'value/set', value: toHex(single.value, totalBits(single.target)) });
+    dispatch({ t: 'notice', notice: makeNotice(`已写入 ${single.target.name} = ${toHex(single.value, totalBits(single.target))}`, 'success') });
+    onClose();
+  };
+
+  const footer = (
+    <>
+      <span className="parse-foot-hint">
+        {lines.length === 0
+          ? '粘贴数值后自动解析'
+          : `${rows.length} 个数值${badLines.length ? ` · ${badLines.length} 行无法解析` : ''}${allLines > LIMIT ? ` · 只取前 ${LIMIT} 行` : ''}`}
+      </span>
+      <span className="parse-foot-spring" />
+      <Button size="sm" icon="copy" onClick={copy} disabled={!rows.length}>
+        复制表格
+      </Button>
+      <Button size="sm" variant="primary" icon="check" onClick={apply} disabled={!single || !single.fits}>
+        写入画布
+      </Button>
+    </>
+  );
+
+  return (
+    <Modal
+      open={open}
+      title="解析寄存器值"
+      icon="search"
+      width={880}
+      description={
+        bitmap
+          ? '只读工具：粘贴数值或整段寄存器 dump，按字段定义解读，不会改动文档。'
+          : '当前没有可用的位图。'
+      }
+      onClose={onClose}
+      footer={footer}
+    >
+      <div className="parse">
+        <textarea
+          ref={areaRef}
+          className="textarea is-mono parse-input"
+          value={text}
+          placeholder={PLACEHOLDER}
+          spellCheck={false}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="要解析的寄存器值"
+          rows={5}
+        />
+        <div className="parse-bar">
+          <Segmented<Prefer>
+            value={prefer}
+            options={[
+              { value: 'hex', label: '裸数字视为 HEX' },
+              { value: 'dec', label: '视为 DEC' },
+            ]}
+            onChange={setPrefer}
+            size="sm"
+            ariaLabel="裸数字的进制"
+          />
+          <span className="parse-bar-sep" />
+          <Segmented<Format>
+            value={format}
+            options={[
+              { value: 'hex', label: 'HEX' },
+              { value: 'dec', label: 'DEC' },
+              { value: 'bin', label: 'BIN' },
+            ]}
+            onChange={setFormat}
+            size="sm"
+            ariaLabel="解析值显示格式"
+          />
+          <span className="parse-bar-spring" />
+          {ambiguous ? <span className="parse-note">同一串数字有两种读法，左边的开关决定用哪个</span> : null}
+        </div>
+
+        {badLines.length ? (
+          <ul className="parse-errors">
+            {badLines.slice(0, 5).map((l, i) => (
+              <li key={`${l.raw}-${i}`}>
+                <Icon name="alert" />
+                <code className="mono">{l.raw}</code>
+                <span className="dim">{l.error}</span>
+              </li>
+            ))}
+            {badLines.length > 5 ? <li className="dim">还有 {badLines.length - 5} 行…</li> : null}
+          </ul>
+        ) : null}
+
+        {rows.some((r) => !r.fits) ? (
+          <div className="parse-warn">
+            <Icon name="alert" />
+            有 {rows.filter((r) => !r.fits).length} 个数值超出对应寄存器的位宽（可能是地址），这些行不会被写入。
+          </div>
+        ) : null}
+
+        {rows.length === 0 ? (
+          <div className="parse-empty dim">
+            例如 <code className="mono">0x00100013</code>、<code className="mono">UART_CTRL = 00100013</code>、
+            <code className="mono">0x40011000: 0x00100013</code>，或一次贴多行 dump 看对照表。
+          </div>
+        ) : null}
+
+        {single ? (
+          <>
+            <div className="parse-head">
+              <Badge tone="accent">{single.target.name}</Badge>
+              {single.label !== '当前值' && single.label.toLowerCase() !== single.target.name.toLowerCase() ? (
+                <span className="dim mono">{single.label}</span>
+              ) : null}
+              <span className="mono parse-head-hex">{toHex(single.value, totalBits(single.target))}</span>
+              <span className="dim mono">= {single.value.toString(10)}</span>
+              <span className="parse-head-spring" />
+              {usage ? (
+                <span className="parse-usage dim">
+                  已用 {usage.used} 位 · 保留 {usage.reservedBits} 位 · 未定义 {usage.unassignedBits} 位
+                  {usage.unassignedOn ? ` · 未定义位为 1：0x${usage.unassignedOn.toString(16).toUpperCase()}` : ''}
+                </span>
+              ) : null}
+            </div>
+            <FieldTable rows={decoded} />
+          </>
+        ) : null}
+
+        {!single && groups.length
+          ? groups.map((g) => (
+              <div className="parse-group" key={g.bitmap.id}>
+                <div className="parse-group-head">
+                  <span className="parse-group-name">{g.bitmap.name}</span>
+                  <span className="mono dim">{g.bitmap.base}</span>
+                  <span className="dim">{totalBits(g.bitmap)} 位 · {g.rows.length} 个值</span>
+                </div>
+                <PivotTable group={g} format={format} />
+              </div>
+            ))
+          : null}
+      </div>
+    </Modal>
+  );
+}
+
+function FieldTable({ rows }: { rows: ReturnType<typeof decodeFields> }) {
+  return (
+    <div className="tablewrap parse-tablewrap">
+      <table className="ftable parse-table">
+        <colgroup>
+          <col style={{ width: '24%' }} />
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '18%' }} />
+          <col style={{ width: '20%' }} />
+          <col style={{ width: '16%' }} />
+          <col style={{ width: '13%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>字段</th>
+            <th className="num">位段</th>
+            <th className="num">原始值</th>
+            <th className="num">解析值</th>
+            <th>枚举</th>
+            <th className="num">复位</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr key={d.field.id} className={d.reserved ? 'is-reserved' : ''}>
+              <td className="cell-name">
+                <span className={`type-dot ft-${d.field.type}`} />
+                <span className="cell-name-text">{d.field.name}</span>
+                {d.reserved ? <span className="dim">保留</span> : null}
+              </td>
+              <td className="num mono">{rangeText(d.field.startBit, d.field.width)}</td>
+              <td className="num mono">{d.hex}</td>
+              <td className="num mono">{d.signed ?? d.text}</td>
+              <td>{d.enumLabel ? <span className="enum-name">{d.enumLabel}</span> : <span className="dim">—</span>}</td>
+              <td className="num">{d.isReset ? <span className="dim">= 复位</span> : <span className="diff-tag">≠ 复位</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PivotTable({
+  group,
+  format,
+}: {
+  group: { bitmap: Bitmap; rows: ResolvedRow[] };
+  format: Format;
+}) {
+  const fields = [...group.bitmap.fields].sort((a, b) => b.startBit - a.startBit);
+  return (
+    <div className="tablewrap parse-tablewrap">
+      <table className="ftable parse-pivot">
+        <thead>
+          <tr>
+            <th>输入</th>
+            <th className="num">值</th>
+            {fields.map((f) => (
+              <th key={f.id} className="num" title={`${f.name} · bit ${rangeText(f.startBit, f.width)}`}>
+                {f.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {group.rows.map((r, i) => {
+            const cells = decodeFields(group.bitmap, r.value, format);
+            return (
+              <tr key={`${r.raw}-${i}`}>
+                <td className="cell-name">
+                  <span className="cell-name-text">{r.label}</span>
+                </td>
+                <td className="num mono">{toHex(r.value, totalBits(group.bitmap))}</td>
+                {cells.map((d) => (
+                  <td key={d.field.id} className="num mono" title={`${d.field.name} = ${d.hex}`}>
+                    {d.signed ?? d.text}
+                    {d.enumLabel ? <span className="enum-name">{d.enumLabel}</span> : null}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
