@@ -102,6 +102,13 @@ export default async (cdp) => {
   const restored = await cdp.eval(`document.querySelectorAll('.tree-row.is-bitmap').length`);
   check('清空搜索后恢复', restored === total0, `${filtered.rows.length} → ${restored}`);
 
+  /* 7. 悬停位框要压在字段之上 */
+  const fp = await cdp.eval(`(() => { const el=[...document.querySelectorAll('.field')][0]; const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  await cdp.mouse('mouseMoved', fp.x, fp.y);
+  await cdp.sleep(160);
+  const stack = await cdp.eval(`({h:+getComputedStyle(document.querySelector('.cell-hover')).zIndex, f:+getComputedStyle(document.querySelector('.field')).zIndex})`);
+  check('位悬停框在字段之上', stack.h > stack.f, `hover=${stack.h} field=${stack.f}`);
+
   await cdp.shot('docs/tree-view.png');
   console.log(out.join('\n'));
   const failed = out.filter((l) => l.startsWith('FAIL')).length;
