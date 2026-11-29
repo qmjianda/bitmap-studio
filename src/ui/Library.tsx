@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bitmap, Group } from '../model/types';
 import {
   align4,
@@ -43,7 +43,15 @@ export function Library() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [addOpen, setAddOpen] = useState<{ x: number; y: number } | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('bitmapstudio.tree.v1');
+      return raw ? new Set(JSON.parse(raw) as string[]) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+  const [query, setQuery] = useState('');
   const [drop, setDrop] = useState<DropState | null>(null);
   const addBtn = useRef<HTMLSpanElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -180,6 +188,12 @@ export function Library() {
       if (!group) return [];
       return [
         { key: 'rename', label: '重命名文件夹', icon: 'edit', onSelect: () => setEditing({ kind: 'group', id: group.id, value: group.name }) },
+        {
+          key: 'fold',
+          label: collapsed.has(group.id) ? '展开文件夹' : '折叠文件夹',
+          icon: collapsed.has(group.id) ? 'chevron' : 'chevron-right',
+          onSelect: () => toggle(group.id),
+        },
         { key: 'new', label: '在文件夹里新建位图', icon: 'plus', onSelect: () => addBitmap(group.id) },
         { key: 'd1', label: '', divider: true },
         { key: 'del', label: '删除文件夹', icon: 'trash', danger: true, onSelect: () => dispatch({ t: 'delete/ask', pending: { kind: 'group', id: group.id, label: group.name } }) },
@@ -229,6 +243,32 @@ export function Library() {
     });
   };
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('bitmapstudio.tree.v1', JSON.stringify([...collapsed]));
+    } catch {
+      /* 隐私模式忽略 */
+    }
+  }, [collapsed]);
+
+  const allClosed = doc.groups.length > 0 && doc.groups.every((g) => collapsed.has(g.id));
+  const toggleAll = () => {
+    setCollapsed(allClosed ? new Set() : new Set(doc.groups.map((g) => g.id)));
+  };
+
+  const q = query.trim().toLowerCase();
+  const groups = doc.groups
+    .map((g) => {
+      const nameHit = q !== '' && g.name.toLowerCase().includes(q);
+      const items = g.items
+        .map((id) => byId.get(id))
+        .filter((b): b is Bitmap => Boolean(b))
+        .filter((b) => q === '' || nameHit || b.name.toLowerCase().includes(q));
+      return { g, items, nameHit };
+    })
+    .filter((row) => q === '' || row.nameHit || row.items.length > 0);
+  const shown = groups.reduce((n, row) => n + row.items.length, 0);
+
   const renderName = (kind: 'group' | 'bitmap', id: string, name: string, onSave: (v: string) => void) =>
     editing?.kind === kind && editing.id === id ? (
       <input
@@ -257,36 +297,54 @@ export function Library() {
     <aside className="sidebar">
       <div className="side-head">
         <span className="side-title">位图库</span>
-        <span ref={addBtn}>
+        <span className="side-head-actions">
           <IconButton
-            icon="plus"
-            label="新建文件夹或位图"
-            onClick={() => {
-              const r = addBtn.current?.getBoundingClientRect();
-              setAddOpen({ x: (r?.left ?? 16) + 4, y: (r?.bottom ?? 40) + 6 });
-            }}
+            icon={allClosed ? 'expand-all' : 'collapse-all'}
+            label={allClosed ? '全部展开' : '全部折叠'}
+            onClick={toggleAll}
           />
+          <span ref={addBtn}>
+            <IconButton
+              icon="plus"
+              label="新建文件夹或位图"
+              onClick={() => {
+                const r = addBtn.current?.getBoundingClientRect();
+                setAddOpen({ x: (r?.left ?? 16) + 4, y: (r?.bottom ?? 40) + 6 });
+              }}
+            />
+          </span>
         </span>
       </div>
 
+      <div className="side-search">
+        <Icon name="search" size={12} />
+        <input
+          className="side-search-input"
+          value={query}
+          placeholder="搜索寄存器"
+          aria-label="搜索寄存器"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query ? (
+          <button type="button" className="side-search-clear" aria-label="清空搜索" onClick={() => setQuery('')}>
+            <Icon name="close" size={11} />
+          </button>
+        ) : null}
+      </div>
+
       <div className="side-list tree" role="tree" aria-label="位图库" ref={listRef}>
-        {doc.groups.map((g) => {
-          const open = !collapsed.has(g.id);
+        {groups.map(({ g, items }) => {
+          const open = q !== '' ? true : !collapsed.has(g.id);
           const gSlots = layoutGroup(doc, g);
-          const groupSlot = slotById.get(gSlots[0]?.bitmap.id ?? '');
-          void groupSlot;
           const isSel = state.groupId === g.id;
           return (
             <div className="tree-group" key={g.id} role="group">
               <div
-                className={
-                  'tree-row is-group' +
-                  (isSel ? ' is-selected' : '') +
-                  (drop && drop.gid === g.id ? ' is-drop' : '')
-                }
+                className={'tree-row is-group' + (isSel ? ' is-selected' : '') + (open ? ' is-open' : '')}
                 data-gid={g.id}
                 role="treeitem"
                 aria-expanded={open}
+                aria-level={1}
                 onClick={() => dispatch({ t: 'group/select', id: g.id })}
                 onDoubleClick={() => setEditing({ kind: 'group', id: g.id, value: g.name })}
                 onContextMenu={(e) => {
@@ -297,24 +355,26 @@ export function Library() {
                 <button
                   type="button"
                   className={'tree-twist' + (open ? ' is-open' : '')}
-                  aria-label={open ? '折叠' : '展开'}
+                  aria-label={open ? '折叠文件夹' : '展开文件夹'}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggle(g.id);
                   }}
                 >
-                  <Icon name="chevron-right" size={12} />
+                  <Icon name="chevron" size={13} />
                 </button>
-                <span className="tree-ico">
-                  <Icon name="folder" size={13} />
+                <span className="tree-folder">
+                  <Icon name={open ? 'folder' : 'folder'} size={14} />
                 </span>
                 <span className="tree-main">
                   {renderName('group', g.id, g.name, (v) =>
                     dispatch({ t: 'group/update', id: g.id, patch: { name: v }, label: '重命名文件夹' }),
                   )}
-                  <span className="tree-meta mono">{formatAddr((gSlots[0]?.start ?? parseAddr(g.base)) ?? 0n)}</span>
                 </span>
-                <span className="tree-count">{g.items.length}</span>
+                <span className="tree-chip mono" title="文件夹基址">
+                  {formatAddr((gSlots[0]?.start ?? parseAddr(g.base)) ?? 0n)}
+                </span>
+                <span className="tree-count">{q ? items.length : g.items.length}</span>
                 <button
                   type="button"
                   className="tree-add"
@@ -328,46 +388,50 @@ export function Library() {
                 </button>
               </div>
 
-              {open
-                ? g.items.map((id, index) => {
-                    const b = byId.get(id);
-                    if (!b) return null;
-                    const slot = slotById.get(id);
-                    const active = bitmap?.id === id;
+              {open ? (
+                <div
+                  className={'tree-children' + (drop && drop.gid === g.id ? ' is-drop' : '')}
+                  role="group"
+                  aria-label={g.name}
+                >
+                  {items.map((b) => {
+                    const index = g.items.indexOf(b.id);
+                    const slot = slotById.get(b.id);
+                    const active = bitmap?.id === b.id;
                     const lineBefore = drop && drop.gid === g.id && drop.index === index;
-                    const lineAfter = drop && drop.gid === g.id && drop.index === g.items.length && index === g.items.length - 1;
+                    const lineAfter =
+                      drop && drop.gid === g.id && drop.index === g.items.length && index === g.items.length - 1;
                     return (
                       <div
-                        key={id}
+                        key={b.id}
                         role="treeitem"
                         aria-selected={active}
+                        aria-level={2}
                         data-gid={g.id}
-                        data-bid={id}
+                        data-bid={b.id}
                         className={
                           'tree-row is-bitmap' +
                           (active ? ' is-active' : '') +
                           (lineBefore ? ' is-drop-before' : '') +
                           (lineAfter ? ' is-drop-after' : '')
                         }
-                        onPointerDown={(e) => startDrag(e, id)}
-                        onClick={() => dispatch({ t: 'bitmap/activate', id })}
-                        onDoubleClick={() => setEditing({ kind: 'bitmap', id, value: b.name })}
+                        onPointerDown={(e) => startDrag(e, b.id)}
+                        onClick={() => dispatch({ t: 'bitmap/activate', id: b.id })}
+                        onDoubleClick={() => setEditing({ kind: 'bitmap', id: b.id, value: b.name })}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          setMenu({ x: e.clientX, y: e.clientY, kind: 'bitmap', id });
+                          setMenu({ x: e.clientX, y: e.clientY, kind: 'bitmap', id: b.id });
                         }}
                         title={`${b.name} · ${slot ? `${formatAddr(slot.start)} – ${formatAddr(slot.end - 1n)}` : ''}`}
                       >
-                        <span className="tree-ico is-bitmap">
-                          <IconMark />
-                        </span>
+                        <span className="tree-tick" aria-hidden="true" />
                         <span className="tree-main">
-                          {renderName('bitmap', id, b.name, (v) =>
-                            dispatch({ t: 'bitmap/update', id, patch: { name: v }, label: '重命名位图' }),
+                          {renderName('bitmap', b.id, b.name, (v) =>
+                            dispatch({ t: 'bitmap/update', id: b.id, patch: { name: v }, label: '重命名位图' }),
                           )}
-                          <span className="tree-meta">
-                            {b.rows}×{b.bitsPerRow} · {b.fields.length} 字段
-                          </span>
+                        </span>
+                        <span className="tree-meta">
+                          {b.rows}×{b.bitsPerRow}
                         </span>
                         <span className="tree-addr mono">{slot ? formatAddr(slot.start) : '—'}</span>
                         {b.base !== null ? (
@@ -377,18 +441,19 @@ export function Library() {
                         ) : null}
                       </div>
                     );
-                  })
-                : null}
-
-              {open && !g.items.length ? (
-                <div className={'tree-empty' + (drop && drop.gid === g.id ? ' is-drop' : '')}>
-                  空文件夹不占地址，把位图拖到这里
+                  })}
+                  {!items.length ? (
+                    <div className={'tree-empty' + (drop && drop.gid === g.id ? ' is-drop' : '')}>
+                      {q ? '没有匹配的寄存器' : '空文件夹不占地址，把位图拖到这里'}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           );
         })}
         {!doc.groups.length ? <p className="side-empty">还没有文件夹。点右上角 + 新建。</p> : null}
+        {q && !shown ? <p className="side-empty">没有名字匹配「{query.trim()}」的寄存器。</p> : null}
       </div>
 
       <div className="side-section">
@@ -441,12 +506,3 @@ function parseAddr(text: string): bigint | null {
   return m ? BigInt('0x' + m[1]) : null;
 }
 
-function IconMark() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="2" y="4" width="5" height="8" rx="1" fill="currentColor" opacity="0.85" />
-      <rect x="9" y="4" width="5" height="3.2" rx="1" fill="currentColor" opacity="0.45" />
-      <rect x="9" y="8.8" width="5" height="3.2" rx="1" fill="currentColor" opacity="0.25" />
-    </svg>
-  );
-}

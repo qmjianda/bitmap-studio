@@ -79,6 +79,29 @@ export default async (cdp) => {
   const toast = await cdp.eval(`document.querySelector('.toast')?.innerText ?? ''`);
   check('删除后提示可撤销', toast.includes('撤销'), toast.replace(/\n/g, ' '));
 
+  /* 6. 折叠 / 展开 / 搜索 */
+  const total0 = (await bitRows()).length;
+  await cdp.eval(`document.querySelectorAll('.tree-twist')[0].click()`);
+  await cdp.sleep(160);
+  const collapsed = await cdp.eval(`document.querySelectorAll('.tree-row.is-bitmap').length`);
+  check('折叠后子项隐藏', collapsed === total0 - 1, `${total0} → ${collapsed}`);
+  await cdp.eval(`document.querySelectorAll('.tree-twist')[0].click()`);
+  await cdp.sleep(160);
+  const reopened = await cdp.eval(`document.querySelectorAll('.tree-row.is-bitmap').length`);
+  check('展开后恢复', reopened === total0, `${collapsed} → ${reopened}`);
+
+  const sp = await cdp.eval(`(() => { const el=document.querySelector('.side-search-input'); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  await cdp.mouse('mousePressed', sp.x, sp.y);
+  await cdp.mouse('mouseReleased', sp.x, sp.y);
+  await cdp.key('gpio');
+  await cdp.sleep(200);
+  const filtered = await cdp.eval(`({rows:[...document.querySelectorAll('.tree-row.is-bitmap')].map(e=>e.innerText), groups:document.querySelectorAll('.tree-row.is-group').length})`);
+  check('搜索只留下匹配项', filtered.rows.length === 1 && filtered.groups === 1 && filtered.rows[0].includes('GPIO_CFG'), JSON.stringify(filtered));
+  await cdp.eval(`document.querySelector('.side-search-clear')?.click()`);
+  await cdp.sleep(200);
+  const restored = await cdp.eval(`document.querySelectorAll('.tree-row.is-bitmap').length`);
+  check('清空搜索后恢复', restored === total0, `${filtered.rows.length} → ${restored}`);
+
   await cdp.shot('docs/tree-view.png');
   console.log(out.join('\n'));
   const failed = out.filter((l) => l.startsWith('FAIL')).length;
