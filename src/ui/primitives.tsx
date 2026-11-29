@@ -35,6 +35,10 @@ const PATHS: Record<string, React.ReactNode> = {
   layers: <><path d="m8 2.5 5.5 3L8 8.5 2.5 5.5 8 2.5Z" /><path d="m2.5 8.6 5.5 3 5.5-3" /><path d="m2.5 11.6 5.5 3 5.5-3" /></>,
   bolt: <><path d="M9 2 4.5 9h3l-.5 5 4.5-7h-3l.5-5Z" /></>,
   wand: <><path d="M3.2 12.8 9.6 6.4" /><path d="M8.4 3.4 10.6 5.6" /><path d="M12.4 2.2v2.6M13.7 3.5h-2.6" /></>,
+  lock: <><rect x="3.5" y="7" width="9" height="6.5" rx="1.4" /><path d="M5.8 7V5.2a2.2 2.2 0 0 1 4.4 0V7" /></>,
+  unlock: <><rect x="3.5" y="7" width="9" height="6.5" rx="1.4" /><path d="M5.8 7V5.2a2.2 2.2 0 0 1 4.2-.8" /></>,
+  folder: <><path d="M2.5 4.6h4l1.2 1.6h5.8v6.2a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1Z" /></>,
+  grip: <><circle cx="6" cy="4.5" r=".9" /><circle cx="10" cy="4.5" r=".9" /><circle cx="6" cy="8" r=".9" /><circle cx="10" cy="8" r=".9" /><circle cx="6" cy="11.5" r=".9" /><circle cx="10" cy="11.5" r=".9" /></>,
   eye: <><path d="M1.8 8S4 4 8 4s6.2 4 6.2 4-2.2 4-6.2 4S1.8 8 1.8 8Z" /><circle cx="8" cy="8" r="1.8" /></>,
 };
 

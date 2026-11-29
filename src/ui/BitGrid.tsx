@@ -70,7 +70,7 @@ interface DragView {
 let clipboard: Field[] = [];
 
 export function BitGrid() {
-  const { state, dispatch, bitmap, selected, issuesByField } = useEditor();
+  const { state, dispatch, bitmap, slot, selected, issuesByField } = useEditor();
   const { zoom, setZoom, format, showValueInCells, requestFocusName, fitSignal, debug } = useView();
   const scrollRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -544,7 +544,7 @@ export function BitGrid() {
       if (!state.selIds.length) return;
       e.preventDefault();
       // 删除本身与撤销提示都由 reducer 负责；只读时 reducer 会拦下并给出提示
-      dispatch({ t: 'field/delete', ids: state.selIds });
+      dispatch({ t: 'delete/ask', pending: { kind: 'fields', ids: state.selIds, label: `${state.selIds.length} 个字段` } });
       return;
     }
     if (key === 'Escape') {
@@ -666,10 +666,10 @@ export function BitGrid() {
 
   const addr = useMemo(() => {
     if (!bitmap) return [];
-    const base = parseBigInt(bitmap.base) ?? 0n;
+    const base = slot?.start ?? 0n;
     const step = bitmap.bitsPerRow / 8;
     return Array.from({ length: bitmap.rows }, (_, i) => toHexWidth(base + BigInt(i * step), 8));
-  }, [bitmap]);
+  }, [bitmap, slot]);
 
   const fieldIssues = (id: string) => issuesByField.get(id) ?? [];
 
@@ -695,7 +695,7 @@ export function BitGrid() {
           { key: 'fill-r', label: '向右填充空闲位', onSelect: () => fillSide('r') },
           { key: 'res', label: '切换为保留位', onSelect: () => flipReserved() },
           { key: 'd2', label: '', divider: true },
-          { key: 'del', label: '删除字段', kbd: 'Del', icon: 'trash', danger: true, onSelect: () => dispatch({ t: 'field/delete', ids: state.selIds }) },
+          { key: 'del', label: '删除字段', kbd: 'Del', icon: 'trash', danger: true, onSelect: () => dispatch({ t: 'delete/ask', pending: { kind: 'fields', ids: state.selIds, label: `${state.selIds.length} 个字段` } }) },
         ]
       : [
           { key: 'new1', label: '在光标处新建 1 bit', kbd: 'Enter', icon: 'plus', onSelect: () => createAt(1) },

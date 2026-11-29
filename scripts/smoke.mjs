@@ -14,10 +14,11 @@ check('字段单元已渲染', qa('.field').length >= 6, `got ${qa('.field').len
 check('右侧检查器', !!q('.inspector'));
 check('底部面板', !!q('.bp'));
 check('状态栏', !!q('.statusbar'));
-check('位图列表 2 项', qa('.side-item').length === 2, `got ${qa('.side-item').length}`);
+check('位图列表 2 项', qa('.tree-row.is-bitmap').length === 2, `got ${qa('.tree-row.is-bitmap').length}`);
+check('文件夹 2 个', qa('.tree-row.is-group').length === 2, `got ${qa('.tree-row.is-group').length}`);
 check('模板卡 ≥ 4', qa('.template-card').length >= 4, `got ${qa('.template-card').length}`);
 check('文本含 UART_CTRL', text().includes('UART_CTRL'));
-check('文本含 schema', text().includes('schema v3'));
+check('文本含 schema', text().includes('schema v4'));
 
 check('位号首列为 31 (MSB)', (qa('.bit-head')[0]?.textContent ?? '') === '31', qa('.bit-head')[0]?.textContent ?? '');
 
@@ -34,6 +35,9 @@ check('检查标签可切换', !!q('.bp-body'));
 // 删除 + 撤销提示
 const base = qa('.field').length;
 await key('Delete');
+check('Delete 先要求确认', !!q('.modal') && (q('.modal-title')?.textContent ?? '').includes('删除'), (q('.modal-title')?.textContent ?? '').slice(0, 20));
+await click(byText('.modal button', '删除'));
+await sleep(60);
 check('Delete 删除选中字段', qa('.field').length === base - 1, `${base} → ${qa('.field').length}`);
 check('删除后有撤销提示', (q('.toast')?.textContent ?? '').includes('撤销'), (q('.toast')?.textContent ?? '').slice(0, 24));
 await click(q('.toast-close'));
@@ -60,7 +64,7 @@ try {
 } catch {
   /* ignore */
 }
-check('导出 JSON 合法', !!parsed && parsed.schemaVersion === 3 && Array.isArray(parsed.bitmaps));
+check('导出 JSON 合法', !!parsed && parsed.schemaVersion === 4 && Array.isArray(parsed.groups) && Array.isArray(parsed.bitmaps));
 await key('Escape');
 check('Esc 关闭对话框', !q('.json-box'));
 

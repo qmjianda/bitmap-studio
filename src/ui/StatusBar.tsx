@@ -1,4 +1,4 @@
-import { totalBits, usedBits } from '../model/doc';
+import { formatAddr, totalBits, usedBits } from '../model/doc';
 import { useEditor } from '../store/editor';
 import { IconButton } from './primitives';
 import { useView } from './view';
@@ -10,7 +10,7 @@ function clock(at: number): string {
 }
 
 export function StatusBar({ onHelp }: { onHelp: () => void }) {
-  const { state, bitmap, issues } = useEditor();
+  const { state, bitmap, issues, slot, group } = useEditor();
   const { zoom } = useView();
 
   const errors = issues.filter((i) => i.level === 'error').length;
@@ -32,6 +32,9 @@ export function StatusBar({ onHelp }: { onHelp: () => void }) {
       {bitmap ? (
         <>
           <span className="sb-sep" />
+          <span className="sb-item" title={group ? `文件夹：${group.name}` : undefined}>
+            <b className="mono">{slot ? formatAddr(slot.start) : '—'}</b>
+          </span>
           <span className="sb-item">
             字段 <b>{bitmap.fields.length}</b>
           </span>
@@ -65,7 +68,7 @@ export function StatusBar({ onHelp }: { onHelp: () => void }) {
       </span>
       <span className="sb-sep" />
       <span className="sb-item sb-dim" title="文档格式版本">
-        schema v3
+        schema v4
       </span>
       <IconButton icon="help" label="快捷键与帮助（F1）" size="sm" onClick={onHelp} />
     </footer>

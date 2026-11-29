@@ -24,8 +24,8 @@ export interface Bitmap {
   id: string;
   name: string;
   desc: string;
-  /** 基址，'0x…' */
-  base: string;
+  /** 锁定地址 '0x…'；null 表示跟着所在文件夹的顺序自动排 */
+  base: string | null;
   bitsPerRow: 8 | 16 | 32;
   rows: number;
   bitOrder: BitOrder;
@@ -34,9 +34,20 @@ export interface Bitmap {
   fields: Field[];
 }
 
+/** 文件夹 = 一段地址空间的起点 + 有序的位图列表；顺序即地址顺序 */
+export interface Group {
+  id: string;
+  name: string;
+  /** 文件夹基址，'0x…'，链的起点 */
+  base: string;
+  /** 位图 id，从上到下 */
+  items: string[];
+}
+
 export interface Doc {
   schemaVersion: number;
   activeId: string | null;
+  groups: Group[];
   bitmaps: Bitmap[];
 }
 

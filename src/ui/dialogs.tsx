@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { Bitmap } from '../model/types';
+import type { Bitmap, Doc } from '../model/types';
 import { exportPayload, parseDoc, totalBits } from '../model/doc';
 import { useEditor, makeNotice } from '../store/editor';
 import { buildShareUrl, encodeShareDoc } from '../share';
@@ -13,10 +13,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [copied, setCopied] = useState(false);
 
   const payload = useMemo(() => {
-    const list =
-      scope === 'active' && bitmap ? [bitmap] : state.doc.bitmaps;
-    return JSON.stringify(exportPayload(list), null, 2);
-  }, [scope, bitmap, state.doc.bitmaps]);
+    const only = scope === 'active' && bitmap ? [bitmap.id] : undefined;
+    return JSON.stringify(exportPayload(state.doc, only), null, 2);
+  }, [scope, bitmap, state.doc]);
 
   const copy = async () => {
     try {
@@ -88,12 +87,14 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const fileRef = useRef<HTMLInputElement>(null);
 
   const parsed = useMemo(() => {
-    if (!text.trim()) return { bitmaps: [] as Bitmap[], error: '' };
+    if (!text.trim()) return { doc: null as Doc | null, bitmaps: [] as Bitmap[], error: '' };
     try {
       const res = parseDoc(JSON.parse(text));
-      return res.ok ? { bitmaps: res.doc.bitmaps, error: '' } : { bitmaps: [] as Bitmap[], error: res.error };
+      return res.ok
+        ? { doc: res.doc, bitmaps: res.doc.bitmaps, error: '' }
+        : { doc: null, bitmaps: [] as Bitmap[], error: res.error };
     } catch (e) {
-      return { bitmaps: [] as Bitmap[], error: e instanceof Error ? `JSON 解析失败：${e.message}` : 'JSON 解析失败' };
+      return { doc: null, bitmaps: [] as Bitmap[], error: e instanceof Error ? `JSON 解析失败：${e.message}` : 'JSON 解析失败' };
     }
   }, [text]);
 
@@ -104,8 +105,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   };
 
   const submit = () => {
-    if (!parsed.bitmaps.length) return;
-    dispatch({ t: 'doc/import', bitmaps: parsed.bitmaps, mode });
+    if (!parsed.doc) return;
+    dispatch({ t: 'doc/import', doc: parsed.doc, mode });
     onClose();
     setText('');
     setFileName('');
@@ -118,7 +119,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       open={open}
       onClose={onClose}
       title="导入位图"
-      description="本工具导出的 JSON（schema v3）。"
+      description="本工具导出的 JSON（schema v4）。"
       width={620}
       icon="upload"
       footer={
@@ -383,6 +384,51 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
       <p className="help-note">
         单个字段不允许跨 32 位（一个 DW）边界；重叠的字段不会被放置。字段位置以起始位 + 位宽存储，改每行位数或位序只影响显示；若改小布局，越界字段会被标为冲突而不是被删除。
       </p>
+    </Modal>
+  );
+}
+
+/* ============================== 删除确认 ============================== */
+
+export function ConfirmDelete() {
+  const { state, dispatch } = useEditor();
+  const pending = state.pendingDelete;
+  const isFields = pending?.kind === 'fields';
+  const title = !pending
+    ? ''
+    : isFields
+      ? `删除 ${(pending as { ids: string[] }).ids.length} 个字段？`
+      : pending.kind === 'bitmap'
+        ? `删除位图「${pending.label}」？`
+        : `删除文件夹「${pending.label}」？`;
+  const detail = !pending
+    ? ''
+    : pending.kind === 'fields'
+      ? '这些位域会从画布上移除。删除后可以撤销。'
+      : pending.kind === 'bitmap'
+        ? '位图会从文件夹里移除，后面的位图地址会自动往前补。删除后可以撤销。'
+        : '文件夹里的位图会一起删除，地址链会重排。删除后可以撤销。';
+
+  return (
+    <Modal
+      open={!!pending}
+      onClose={() => dispatch({ t: 'delete/cancel' })}
+      title={title}
+      description={detail}
+      width={420}
+      icon="trash"
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => dispatch({ t: 'delete/cancel' })}>
+            取消
+          </Button>
+          <Button variant="danger" onClick={() => dispatch({ t: 'delete/confirm' })}>
+            删除
+          </Button>
+        </>
+      }
+    >
+      <p className="confirm-note">这一步会进入撤销历史，Ctrl+Z 或提示条上的「撤销」都能恢复。</p>
     </Modal>
   );
 }

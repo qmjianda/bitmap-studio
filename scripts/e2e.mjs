@@ -18,7 +18,7 @@ const docName = () => (q('.topbar-doc')?.textContent ?? '').replace(/\s+/g, ' ')
 check('初始位图 = UART_CTRL', docName().includes('UART_CTRL'), docName().slice(0, 24));
 
 /* 1. 切换位图 */
-await click(qa('.side-item')[1]);
+await click(qa('.tree-row.is-bitmap')[1]);
 check('切换到 GPIO_CFG', docName().includes('GPIO_CFG'), docName().slice(0, 24));
 const gpioFields = qa('.field').length;
 check('GPIO 字段数 = 6', gpioFields === 6, `got ${gpioFields}`);
@@ -38,13 +38,13 @@ await click(q('[aria-label="缩小"]'));
 check('缩小按钮恢复缩放', (q('.zoom-value')?.textContent ?? '') === zoom0, `${zoom1} → ${q('.zoom-value')?.textContent}`);
 
 /* 4. 新建空白位图 */
-await click(q('[aria-label="新建位图"]'));
+await click(q('[aria-label="新建文件夹或位图"]'));
 const menu = q('.menu');
 check('新建菜单弹出', !!menu, menu ? `${menu.children.length} 项` : '');
 await click(byText('.menu button', '空白位图'));
-check('位图数量 +1', qa('.side-item').length === 3, `got ${qa('.side-item').length}`);
-check('新位图被激活', docName().includes('未命名') || qa('.side-item')[2]?.className.includes('is-active'), docName().slice(0, 20));
-check('新建位图自动分配基址', (q('.base-row input')?.value ?? '') === '0x40020004', q('.base-row input')?.value ?? '(none)');
+check('位图数量 +1', qa('.tree-row.is-bitmap').length === 3, `got ${qa('.tree-row.is-bitmap').length}`);
+check('新位图被激活', docName().includes('NEW_REG') || qa('.tree-row.is-bitmap')[2]?.className.includes('is-active'), docName().slice(0, 20));
+check('新建位图接在文件夹末尾', (q('.base-auto')?.textContent ?? '') === '0x40011004', q('.base-auto')?.textContent ?? '(none)');
 
 /* 5. 每行位数 8 → 4 行 */
 await click(byText('.segmented-item', '8'));
@@ -54,9 +54,10 @@ await click(byText('.segmented-item', '32'));
 
 /* 6. 模板添加 DMA_CH（2 DW） */
 await click(byText('.template-card', 'DMA_CH'));
-check('模板使位图 +1', qa('.side-item').length === 4, `got ${qa('.side-item').length}`);
+check('模板使位图 +1', qa('.tree-row.is-bitmap').length === 4, `got ${qa('.tree-row.is-bitmap').length}`);
+check('模板建了自己的文件夹', qa('.tree-row.is-group').length === 3, `got ${qa('.tree-row.is-group').length}`);
 check('DMA_CH 已激活 2 行', docName().includes('DMA_CH') && qa('.grid-row').length === 2, `${docName().slice(0, 20)} / ${qa('.grid-row').length} 行`);
-check('模板地址空闲时保留原基址', (q('.base-row input')?.value ?? '') === '0x40026000', q('.base-row input')?.value ?? '');
+check('模板基址落进文件夹基址', (q('.base-auto')?.textContent ?? '') === '0x40026000', q('.base-auto')?.textContent ?? '');
 
 /* 7. 值解码（只读） */
 await click(byText('.bp-tab', '值解码'));
@@ -100,12 +101,14 @@ check('导入对话框可打开', !!ta);
 if (ta) {
   const payload = {
     app: 'bitmap-studio',
-    schemaVersion: 3,
+    schemaVersion: 4,
+    groups: [{ id: 'g1', name: 'IMPORTED', base: '0x50000000', items: ['b1'] }],
     bitmaps: [
       {
+        id: 'b1',
         name: 'IMPORTED_REG',
         desc: '导入测试',
-        base: '0x50000000',
+        base: null,
         bitsPerRow: 32,
         rows: 1,
         bitOrder: 'msb',
@@ -120,7 +123,7 @@ if (ta) {
   check('导入预览已识别', !!preview && (preview.textContent ?? '').includes('IMPORTED_REG'), (preview?.textContent ?? '').slice(0, 30));
   await click(byText('.modal button', '导入'));
   await sleep(200);
-  check('导入后位图 +1', qa('.side-item').length === 5, `got ${qa('.side-item').length}`);
+  check('导入后位图 +1', qa('.tree-row.is-bitmap').length === 5, `got ${qa('.tree-row.is-bitmap').length}`);
   check('列表出现 IMPORTED_REG', (doc.body.textContent ?? '').includes('IMPORTED_REG'));
 }
 

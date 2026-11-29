@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { formatAddr } from '../model/doc';
 import { useEditor } from '../store/editor';
 import { useView } from './view';
 import { Library } from './Library';
 import { Canvas } from './Canvas';
 import { Inspector } from './Inspector';
 import { StatusBar } from './StatusBar';
-import { ExportDialog, HelpDialog, ImportDialog, ShareDialog } from './dialogs';
+import { ConfirmDelete, ExportDialog, HelpDialog, ImportDialog, ShareDialog } from './dialogs';
 import { ParseDialog } from './ParseDialog';
 import { clearShareHash, decodeShareDoc, readSharePayload } from '../share';
 import { Button } from './primitives';
@@ -20,7 +21,9 @@ const isTyping = (el: EventTarget | null): boolean => {
 };
 
 export function App() {
-  const { state, dispatch, bitmap } = useEditor();
+  const { state, dispatch, bitmap, slot, group } = useEditor();
+  const docAddr = slot ? formatAddr(slot.start) : '—';
+  const groupName = group ? group.name : '';
   const { setZoom, zoom } = useView();
   const [dialog, setDialog] = useState<DialogKind>(null);
 
@@ -133,7 +136,8 @@ export function App() {
           {bitmap ? (
             <>
               <span className="doc-name">{bitmap.name}</span>
-              <span className="doc-base is-mono">{bitmap.base}</span>
+              <span className="doc-base is-mono">{docAddr}</span>
+              {groupName ? <span className="doc-group">{groupName}</span> : null}
               {bitmap.desc ? <span className="doc-desc">{bitmap.desc}</span> : null}
             </>
           ) : (
@@ -186,6 +190,7 @@ export function App() {
       <ShareDialog open={dialog === 'share'} onClose={() => setDialog(null)} />
       <ParseDialog open={dialog === 'parse'} onClose={() => setDialog(null)} />
       <HelpDialog open={dialog === 'help'} onClose={() => setDialog(null)} />
+      <ConfirmDelete />
 
       {notice ? (
         <div className={`toast is-${notice.tone}`} role="status">

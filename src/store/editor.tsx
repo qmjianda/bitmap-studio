@@ -6,26 +6,30 @@ import React, {
   useReducer,
   useRef,
 } from 'react';
-import type { Bitmap, Doc, Field } from '../model/types';
+import type { Bitmap, Doc, Field, Group } from '../model/types';
 import {
+  addressIssues,
   createField,
+  createGroup,
+  groupOf,
+  moveTarget,
   newId,
   parseDoc,
   seedDoc,
   serializeDoc,
+  slotOf,
   sortFields,
   totalBits,
   uniqueFieldName,
   valueFromResets,
   rowOfBit,
   validate,
-  nextFreeBase,
-  spanBytes,
   type Issue,
+  type Slot,
 } from '../model/doc';
 import { parseBigInt, toHex } from '../model/bits';
 
-const STORAGE_KEY = 'bitmapstudio.v3';
+const STORAGE_KEY = 'bitmapstudio.v4';
 const HISTORY_LIMIT = 120;
 
 export interface Notice {
@@ -55,17 +59,35 @@ export interface EditorState {
   /** 打开的是别人分享的只读视图 */
   readOnly: boolean;
   notice: Notice | null;
+  /** 选中的文件夹（属性面板显示文件夹属性） */
+  groupId: string | null;
+  /** 等待二次确认的删除 */
+  pendingDelete: PendingDelete | null;
   /** 供撤销合并使用：上一条历史标签与时间 */
   lastLabel: string;
   lastAt: number;
 }
 
+export type PendingDelete =
+  | { kind: 'fields'; ids: string[]; label: string }
+  | { kind: 'bitmap'; id: string; label: string }
+  | { kind: 'group'; id: string; label: string };
+
 export type Action =
   | { t: 'select'; ids: string[]; primary?: string | null }
   | { t: 'cursor'; pos: { row: number; col: number } | null }
   | { t: 'bitmap/activate'; id: string }
-  | { t: 'bitmap/add'; bitmap: Bitmap }
-  | { t: 'bitmap/update'; patch: Partial<Bitmap>; label: string }
+  | { t: 'bitmap/add'; bitmap: Bitmap; groupId?: string; index?: number }
+  | { t: 'bitmap/move'; id: string; groupId: string; index: number }
+  | { t: 'bitmap/lock'; id: string; base: string | null }
+  | { t: 'group/select'; id: string }
+  | { t: 'group/add'; group: Group }
+  | { t: 'group/update'; id: string; patch: Partial<Group>; label?: string }
+  | { t: 'group/delete'; id: string }
+  | { t: 'delete/ask'; pending: PendingDelete }
+  | { t: 'delete/cancel' }
+  | { t: 'delete/confirm' }
+  | { t: 'bitmap/update'; id?: string; patch: Partial<Bitmap>; label: string }
   | { t: 'bitmap/delete'; id: string }
   | { t: 'bitmap/duplicate'; id: string }
   | { t: 'field/add'; field: Field; select?: boolean }
@@ -77,7 +99,7 @@ export type Action =
   | { t: 'field/paste'; fields: Field[] }
   | { t: 'value/set'; value: string }
   | { t: 'resets/apply' }
-  | { t: 'doc/import'; bitmaps: Bitmap[]; mode: 'merge' | 'replace' }
+  | { t: 'doc/import'; doc: Doc; mode: 'merge' | 'replace' }
   | { t: 'doc/load'; doc: Doc }
   | { t: 'undo' }
   | { t: 'redo' }
@@ -90,6 +112,9 @@ const PASSIVE_ACTIONS: ReadonlySet<Action['t']> = new Set<Action['t']>([
   'select',
   'cursor',
   'bitmap/activate',
+  'group/select',
+  'delete/ask',
+  'delete/cancel',
   'notice',
   'saved',
   'doc/lock',
@@ -158,6 +183,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
         ...state,
         selIds: action.ids,
         primaryId: action.primary !== undefined ? action.primary : action.ids[action.ids.length - 1] ?? null,
+        groupId: action.ids.length ? null : state.groupId,
       };
 
     case 'cursor':
@@ -178,64 +204,192 @@ export function reducer(state: EditorState, action: Action): EditorState {
       };
 
     case 'bitmap/activate':
-      if (action.id === state.doc.activeId) return state;
+      if (action.id === state.doc.activeId) {
+        // 同一张位图：只把「文件夹被选中」的状态清掉
+        return state.groupId === null ? state : { ...state, groupId: null };
+      }
       return {
         ...state,
         doc: { ...state.doc, activeId: action.id },
         selIds: [],
         primaryId: null,
         cursor: null,
+        groupId: null,
       };
 
     case 'bitmap/add': {
+      const home = state.doc.activeId ? groupOf(state.doc, state.doc.activeId) : undefined;
+      const targetId = action.groupId ?? home?.id ?? state.doc.groups[0]?.id;
+      if (!targetId) return state;
+      const groups = state.doc.groups.map((g) => {
+        if (g.id !== targetId) return g;
+        const items = [...g.items];
+        const at = Math.max(0, Math.min(items.length, action.index ?? items.length));
+        items.splice(at, 0, action.bitmap.id);
+        return { ...g, items };
+      });
       const doc: Doc = {
         ...state.doc,
         bitmaps: [...state.doc.bitmaps, action.bitmap],
+        groups,
         activeId: action.bitmap.id,
       };
-      return pushHistory({ ...state, selIds: [], primaryId: null, cursor: null, doc: state.doc }, doc, '新建位图');
+      return pushHistory(
+        { ...state, selIds: [], primaryId: null, cursor: null, groupId: null, doc: state.doc },
+        doc,
+        '新建位图',
+      );
+    }
+
+    case 'bitmap/move': {
+      const res = moveTarget(state.doc, action.id, action.groupId, action.index);
+      if (!res.ok) return { ...state, notice: makeNotice(res.reason, 'error') };
+      const groups = state.doc.groups.map((g) => {
+        const items = g.items.filter((id) => id !== action.id);
+        if (g.id !== res.groupId) return { ...g, items };
+        const at = Math.max(0, Math.min(items.length, res.index));
+        items.splice(at, 0, action.id);
+        return { ...g, items };
+      });
+      return pushHistory(state, { ...state.doc, groups }, '调整顺序');
+    }
+
+    case 'bitmap/lock': {
+      const doc: Doc = {
+        ...state.doc,
+        bitmaps: state.doc.bitmaps.map((b) =>
+          b.id === action.id ? { ...b, base: action.base } : b,
+        ),
+      };
+      return pushHistory(state, doc, action.base === null ? '解锁地址' : '锁定地址');
+    }
+
+    case 'group/select':
+      return { ...state, groupId: action.id, selIds: [], primaryId: null, cursor: null };
+
+    case 'group/add': {
+      const doc: Doc = { ...state.doc, groups: [...state.doc.groups, action.group] };
+      return pushHistory(
+        { ...state, selIds: [], primaryId: null, groupId: action.group.id },
+        doc,
+        '新建文件夹',
+      );
+    }
+
+    case 'group/update': {
+      const doc: Doc = {
+        ...state.doc,
+        groups: state.doc.groups.map((g) => (g.id === action.id ? { ...g, ...action.patch } : g)),
+      };
+      return pushHistory(state, doc, action.label ?? '编辑文件夹');
+    }
+
+    case 'delete/ask':
+      return { ...state, pendingDelete: action.pending };
+
+    case 'delete/cancel':
+      return { ...state, pendingDelete: null };
+
+    case 'delete/confirm': {
+      const pending = state.pendingDelete;
+      if (!pending) return state;
+      const cleared = { ...state, pendingDelete: null };
+      if (pending.kind === 'fields') return reducer(cleared, { t: 'field/delete', ids: pending.ids });
+      if (pending.kind === 'bitmap') return reducer(cleared, { t: 'bitmap/delete', id: pending.id });
+      return reducer(cleared, { t: 'group/delete', id: pending.id });
+    }
+
+    case 'group/delete': {
+      const group = state.doc.groups.find((g) => g.id === action.id);
+      if (!group) return state;
+      const doomed = new Set(group.items);
+      let groups = state.doc.groups.filter((g) => g.id !== action.id);
+      const bitmaps = state.doc.bitmaps.filter((b) => !doomed.has(b.id));
+      let groupId: string | null = groups[0]?.id ?? null;
+      if (groups.length === 0) {
+        const empty = createGroup({ name: '新建文件夹', base: '0x40000000' });
+        groups = [empty];
+        groupId = empty.id;
+      }
+      const activeId = doomed.has(state.doc.activeId ?? '') ? groups[0]?.items[0] ?? bitmaps[0]?.id ?? null : state.doc.activeId;
+      const next = pushHistory(
+        { ...state, selIds: [], primaryId: null, groupId },
+        { ...state.doc, groups, bitmaps, activeId },
+        '删除文件夹',
+      );
+      return {
+        ...next,
+        notice: {
+          id: newId(),
+          text: `已删除文件夹「${group.name}」${doomed.size > 0 ? `和 ${doomed.size} 个位图` : ''}`,
+          tone: 'info',
+          actionLabel: '撤销',
+          undo: true,
+        },
+      };
     }
 
     case 'bitmap/update': {
+      const target = action.id ?? state.doc.activeId;
       const doc: Doc = {
         ...state.doc,
-        bitmaps: state.doc.bitmaps.map((b) => (b.id === state.doc.activeId ? { ...b, ...action.patch } : b)),
+        bitmaps: state.doc.bitmaps.map((b) => (b.id === target ? { ...b, ...action.patch } : b)),
       };
       return pushHistory(state, doc, action.label);
     }
 
     case 'bitmap/delete': {
-      const idx = state.doc.bitmaps.findIndex((b) => b.id === action.id);
-      if (idx < 0) return state;
+      const home = groupOf(state.doc, action.id);
+      if (!home) return state;
+      const idx = home.items.indexOf(action.id);
+      const groups = state.doc.groups.map((g) =>
+        g.id === home.id ? { ...g, items: g.items.filter((id) => id !== action.id) } : g,
+      );
       const bitmaps = state.doc.bitmaps.filter((b) => b.id !== action.id);
-      const nextActive = state.doc.activeId === action.id
-        ? bitmaps[Math.min(idx, bitmaps.length - 1)]?.id ?? null
-        : state.doc.activeId;
-      return pushHistory(
+      const sibling = home.items[idx + 1] ?? home.items[idx - 1];
+      const nextActive =
+        state.doc.activeId === action.id ? sibling ?? bitmaps[0]?.id ?? null : state.doc.activeId;
+      const next = pushHistory(
         { ...state, selIds: [], primaryId: null },
-        { ...state.doc, bitmaps, activeId: nextActive },
+        { ...state.doc, groups, bitmaps, activeId: nextActive },
         '删除位图',
       );
+      return {
+        ...next,
+        notice: { id: newId(), text: '已删除位图', tone: 'info', actionLabel: '撤销', undo: true },
+      };
     }
 
     case 'bitmap/duplicate': {
       const src = state.doc.bitmaps.find((b) => b.id === action.id);
-      if (!src) return state;
+      const home = groupOf(state.doc, action.id);
+      if (!src || !home) return state;
+      let name = `${src.name}_COPY`;
+      const taken = new Set(state.doc.bitmaps.map((b) => b.name.toLowerCase()));
+      let i = 2;
+      while (taken.has(name.toLowerCase())) {
+        name = `${src.name}_COPY_${i}`;
+        i += 1;
+      }
       const copy: Bitmap = {
         ...src,
         id: newId(),
-        name: `${src.name}_COPY`,
-        /* 副本换一个没人占的地址，避免两份位图落在同一段地址上 */
-        base: nextFreeBase(state.doc.bitmaps, spanBytes(src)),
+        name,
+        /* 副本跟着链走，不锁地址 */
+        base: null,
         fields: src.fields.map((f) => ({ ...f, id: newId() })),
         value: src.value,
       };
-      const idx = state.doc.bitmaps.findIndex((b) => b.id === action.id);
-      const bitmaps = [...state.doc.bitmaps];
-      bitmaps.splice(idx + 1, 0, copy);
+      const at = home.items.indexOf(action.id) + 1;
+      const groups = state.doc.groups.map((g) => {
+        if (g.id !== home.id) return g;
+        const items = [...g.items];
+        items.splice(at, 0, copy.id);
+        return { ...g, items };
+      });
       return pushHistory(
         { ...state, selIds: [], primaryId: null },
-        { ...state.doc, bitmaps, activeId: copy.id },
+        { ...state.doc, groups, bitmaps: [...state.doc.bitmaps, copy], activeId: copy.id },
         '复制位图',
       );
     }
@@ -424,12 +578,22 @@ export function reducer(state: EditorState, action: Action): EditorState {
     }
 
     case 'doc/import': {
+      let groups = state.doc.groups;
       let bitmaps = state.doc.bitmaps;
       if (action.mode === 'replace') {
+        groups = [];
         bitmaps = [];
       }
+      const usedIds = new Set(bitmaps.map((b) => b.id));
+      const idMap = new Map<string, string>();
+      const incomingBitmaps = action.doc.bitmaps.map((b) => {
+        const id = usedIds.has(b.id) ? newId() : b.id;
+        usedIds.add(id);
+        idMap.set(b.id, id);
+        return { ...b, id };
+      });
       const usedNames = new Set(bitmaps.map((b) => b.name.toLowerCase()));
-      const incoming = action.bitmaps.map((b) => {
+      const named = incomingBitmaps.map((b) => {
         let name = b.name;
         let i = 2;
         while (usedNames.has(name.toLowerCase())) {
@@ -439,13 +603,36 @@ export function reducer(state: EditorState, action: Action): EditorState {
         usedNames.add(name.toLowerCase());
         return { ...b, name };
       });
-      const nextList = [...bitmaps, ...incoming];
+      const usedGroupNames = new Set(groups.map((g) => g.name.toLowerCase()));
+      const incomingGroups = action.doc.groups.map((g) => {
+        let name = g.name;
+        let i = 2;
+        while (usedGroupNames.has(name.toLowerCase())) {
+          name = `${g.name}_${i}`;
+          i += 1;
+        }
+        usedGroupNames.add(name.toLowerCase());
+        return {
+          ...g,
+          id: usedIds.has(g.id) ? newId() : g.id,
+          name,
+          items: g.items.map((id) => idMap.get(id)).filter((id): id is string => !!id),
+        };
+      });
+      const nextGroups = [...groups, ...incomingGroups.filter((g) => g.items.length > 0)];
+      const nextList = [...bitmaps, ...named];
+      const activeMapped = action.doc.activeId ? idMap.get(action.doc.activeId) : undefined;
       const doc: Doc = {
         ...state.doc,
+        groups: nextGroups.length > 0 ? nextGroups : [createGroup({ name: '新建文件夹', base: '0x40000000' })],
         bitmaps: nextList,
-        activeId: incoming[0]?.id ?? nextList[0]?.id ?? null,
+        activeId: activeMapped ?? named[0]?.id ?? nextList[0]?.id ?? null,
       };
-      return pushHistory({ ...state, selIds: [], primaryId: null }, doc, '导入位图');
+      return pushHistory(
+        { ...state, selIds: [], primaryId: null, groupId: nextGroups[0]?.id ?? null },
+        doc,
+        '导入',
+      );
     }
 
     case 'doc/load':
@@ -532,6 +719,8 @@ export function createInitialState(): EditorState {
     saving: false,
     readOnly: false,
     notice: null,
+    groupId: null,
+    pendingDelete: null,
     lastLabel: '',
     lastAt: 0,
   } as EditorState;
@@ -543,6 +732,10 @@ interface EditorContextValue {
   state: EditorState;
   dispatch: React.Dispatch<Action>;
   bitmap: Bitmap | null;
+  /** 当前位图在地址链上占的格子 */
+  slot: Slot | null;
+  /** 当前选中的文件夹 */
+  group: Group | null;
   selected: Field[];
   issues: Issue[];
   issuesByField: Map<string, Issue[]>;
@@ -554,7 +747,18 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const bitmap = activeBitmap(state);
   const selected = selectedFields(state, bitmap);
-  const issues = useMemo(() => (bitmap ? validate(bitmap) : []), [bitmap]);
+  const slot = useMemo(() => (bitmap ? slotOf(state.doc, bitmap.id) ?? null : null), [state.doc, bitmap]);
+  const group = useMemo(
+    () =>
+      (state.groupId ? state.doc.groups.find((g) => g.id === state.groupId) : undefined) ??
+      (bitmap ? groupOf(state.doc, bitmap.id) : undefined) ??
+      null,
+    [state.doc, state.groupId, bitmap],
+  );
+  const issues = useMemo(() => {
+    if (!bitmap) return [];
+    return [...addressIssues(state.doc).filter((i) => i.bitmapId === bitmap.id), ...validate(bitmap)];
+  }, [state.doc, bitmap]);
   const issuesByField = useMemo(() => {
     const map = new Map<string, Issue[]>();
     for (const issue of issues) {
@@ -585,8 +789,8 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
   }, [state.doc, state.readOnly]);
 
   const value = useMemo<EditorContextValue>(
-    () => ({ state, dispatch, bitmap, selected, issues, issuesByField }),
-    [state, bitmap, selected, issues, issuesByField],
+    () => ({ state, dispatch, bitmap, slot, group, selected, issues, issuesByField }),
+    [state, bitmap, slot, group, selected, issues, issuesByField],
   );
 
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;

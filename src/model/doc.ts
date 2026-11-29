@@ -1,8 +1,8 @@
-import type { AccessType, Bitmap, BitOrder, Doc, Field, FieldType } from './types';
+import type { AccessType, Bitmap, BitOrder, Doc, Field, FieldType, Group } from './types';
 import { ACCESS_LIST, FIELD_TYPES } from './types';
 import { insertField, maskOf, parseBigInt, toHex } from './bits';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 let seq = 0;
 export function newId(): string {
@@ -103,55 +103,147 @@ export function formatAddr(v: bigint): string {
   return '0x' + hex.padStart(Math.max(8, hex.length), '0');
 }
 
-export type AddrRange = { id: string; name: string; start: bigint; end: bigint };
+export const align4 = (v: bigint): bigint => ((v + 3n) / 4n) * 4n;
 
-/** 现有位图各自占用的地址区间（end 不含），按起始地址升序 */
-export function addrRanges(all: Bitmap[], exceptId?: string): AddrRange[] {
-  const out: AddrRange[] = [];
-  for (const b of all) {
-    if (b.id === exceptId) continue;
-    const start = parseBigInt(b.base);
-    if (start === null || start < 0n) continue;
-    out.push({ id: b.id, name: b.name, start, end: start + BigInt(spanBytes(b)) });
-  }
-  return out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+/** 位图在地址链上占的一个格子：地址是算出来的，不落盘 */
+export interface Slot {
+  bitmap: Bitmap;
+  groupId: string;
+  /** 在文件夹里的位置，从 0 开始 */
+  index: number;
+  start: bigint;
+  /** 字节跨度 */
+  span: number;
+  end: bigint;
+  /** 手动锁定了地址 */
+  locked: boolean;
+  /** 锁定地址落到了上一个区间里面（或组基址之前）时的说明 */
+  conflict?: string;
 }
 
-/** b 的地址区间和谁撞了（不含自己） */
-export function overlappingBitmaps(b: Bitmap, all: Bitmap[]): AddrRange[] {
-  const start = parseBigInt(b.base);
-  if (start === null || start < 0n) return [];
-  const end = start + BigInt(spanBytes(b));
-  return addrRanges(all, b.id).filter((r) => r.start < end && start < r.end);
+export type MoveResult = { ok: true; groupId: string; index: number } | { ok: false; reason: string };
+
+export function bitmapById(doc: Doc): Map<string, Bitmap> {
+  return new Map(doc.bitmaps.map((b) => [b.id, b]));
 }
 
 /**
- * 推算下一个空闲基址：从已有位图的最末端往上找，按 4 字节对齐，
- * 遇到空洞就填、填不下就继续往后推。文档为空时给一个常见的片上外设起始地址。
+ * 按文件夹里的顺序，从组基址往下排：
+ * 自动项接在上一个之后（4 字节对齐），锁定项用自己写死的地址并继续当作新起点。
  */
-export function nextFreeBase(
-  all: Bitmap[],
-  span: number,
-  opts: { exceptId?: string; floor?: bigint } = {},
-): string {
-  const align = 4n;
-  const size = BigInt(Math.max(1, span));
-  const ranges = addrRanges(all, opts.exceptId);
-  let start = opts.floor ?? (ranges.length > 0 ? ranges[0].start : 0x40000000n);
-  for (const r of ranges) {
-    if (r.end > start) start = r.end;
+export function layoutGroup(doc: Doc, group: Group, items: string[] = group.items): Slot[] {
+  const byId = bitmapById(doc);
+  const base = parseBigInt(group.base);
+  let cursor = base === null || base < 0n ? 0n : base;
+  const slots: Slot[] = [];
+  items.forEach((id, index) => {
+    const bitmap = byId.get(id);
+    if (!bitmap) return;
+    const span = spanBytes(bitmap);
+    const locked = bitmap.base !== null;
+    const pinned = locked ? parseBigInt(bitmap.base as string) : null;
+    let start: bigint;
+    let conflict: string | undefined;
+    if (pinned !== null && pinned >= 0n) {
+      start = pinned;
+      if (pinned < cursor) {
+        conflict =
+          pinned < (base ?? 0n)
+            ? `锁定地址 ${formatAddr(pinned)} 落在文件夹基址 ${formatAddr(base ?? 0n)} 之前`
+            : `锁定地址 ${formatAddr(pinned)} 与上一个位图占用的区间重叠`;
+      }
+    } else {
+      start = align4(cursor);
+      if (locked) conflict = `锁定地址读不出来，暂按 ${formatAddr(start)} 排`;
+    }
+    const end = start + BigInt(span);
+    slots.push({ bitmap, groupId: group.id, index, start, span, end, locked, conflict });
+    cursor = end;
+  });
+  return slots;
+}
+
+export function layoutAll(doc: Doc): Slot[] {
+  return doc.groups.flatMap((g) => layoutGroup(doc, g));
+}
+
+export function slotOf(doc: Doc, bitmapId: string): Slot | undefined {
+  return layoutAll(doc).find((s) => s.bitmap.id === bitmapId);
+}
+
+export function rangeText(s: Slot): string {
+  return `${formatAddr(s.start)} – ${formatAddr(s.end - 1n)}`;
+}
+
+export function groupOf(doc: Doc, bitmapId: string): Group | undefined {
+  return doc.groups.find((g) => g.items.includes(bitmapId));
+}
+
+export function locate(doc: Doc, bitmapId: string): { group: Group; index: number } | null {
+  for (const group of doc.groups) {
+    const index = group.items.indexOf(bitmapId);
+    if (index >= 0) return { group, index };
   }
-  start = ((start + align - 1n) / align) * align;
-  for (let moved = true; moved; ) {
-    moved = false;
-    for (const r of ranges) {
-      if (r.start < start + size && start < r.end) {
-        start = ((r.end + align - 1n) / align) * align;
-        moved = true;
+  return null;
+}
+
+/** 文件夹里被锁定的位图下标，作为拖动时的栅栏 */
+export function lockedIndexes(doc: Doc, group: Group, skipId?: string): number[] {
+  const byId = bitmapById(doc);
+  return group.items
+    .map((id, i) => (id !== skipId && byId.get(id)?.base !== null ? i : -1))
+    .filter((i) => i >= 0);
+}
+
+/**
+ * 判断能否把某个位图放到 (groupId, index)。
+ * 规则：锁定的位图不能动；谁也不能跨过锁定的位图；放下后这一段的地址不能被撑爆。
+ */
+export function moveTarget(doc: Doc, bitmapId: string, toGroupId: string, rawIndex: number): MoveResult {
+  const from = locate(doc, bitmapId);
+  if (!from) return { ok: false, reason: '找不到这个位图' };
+  if (from.group.items.includes(bitmapId) && from.group.id === toGroupId) {
+    // 同组内移动：源位置已在栅栏段内，目标也必须在同一段
+  }
+  const target = doc.groups.find((g) => g.id === toGroupId);
+  if (!target) return { ok: false, reason: '找不到这个文件夹' };
+  if (from.group.id === target.id && doc.bitmaps.find((b) => b.id === bitmapId)?.base !== null) {
+    return { ok: false, reason: '锁定了地址的位图不能移动，先解锁' };
+  }
+
+  const items = target.items.filter((id) => id !== bitmapId);
+  const index = Math.max(0, Math.min(items.length, rawIndex > from.index && target.id === from.group.id ? rawIndex - 1 : rawIndex));
+
+  // 跨栅栏检查：目标插入点不能越过任何锁定项
+  const byId = bitmapById(doc);
+  const barrier = (i: number) => {
+    const id = items[i];
+    return id ? byId.get(id)?.base !== null : false;
+  };
+  if (from.group.id === target.id) {
+    const locked = lockedIndexes(doc, target, bitmapId);
+    for (const b of locked) {
+      const crossed = from.index < b && index >= b;
+      const crossedBack = from.index > b && index <= b;
+      if (crossed || crossedBack) {
+        const anchor = byId.get(target.items[b]);
+        return { ok: false, reason: `不能跨过锁定的「${anchor?.name ?? '位图'}」` };
       }
     }
   }
-  return formatAddr(start);
+  void barrier;
+
+  const next: Group = { ...target, items: [...items.slice(0, index), bitmapId, ...items.slice(index)] };
+  const slots = layoutGroup(doc, next);
+  for (const slot of slots) {
+    if (!slot.conflict) continue;
+    const name = slot.bitmap.name;
+    return {
+      ok: false,
+      reason: `放不下：${name} 之前的这段只剩很少空间，${slot.conflict.replace(/^锁定地址/, '「' + name + '」的' + '锁定地址')}`,
+    };
+  }
+  return { ok: true, groupId: target.id, index };
 }
 
 /* ============================ 校验 ============================ */
@@ -164,6 +256,7 @@ export interface Issue {
   title: string;
   detail?: string;
   fieldId?: string;
+  bitmapId?: string;
 }
 
 export interface EnumEntry {
@@ -378,13 +471,27 @@ export function createBitmap(init: Partial<Bitmap> = {}): Bitmap {
     id: init.id ?? newId(),
     name: init.name ?? '新建位图',
     desc: init.desc ?? '',
-    base: init.base ?? '0x40000000',
+    base: init.base ?? null,
     bitsPerRow: init.bitsPerRow ?? 32,
     rows: init.rows ?? 4,
     bitOrder: init.bitOrder ?? 'msb',
     value: init.value ?? '0x0',
     fields: init.fields ?? [],
   };
+}
+
+export function createGroup(init: Partial<Group> = {}): Group {
+  return {
+    id: init.id ?? newId(),
+    name: init.name ?? '新建文件夹',
+    base: init.base ?? '0x40000000',
+    items: init.items ?? [],
+  };
+}
+
+/** 模板名 → 文件夹名，例如 UART_CTRL → UART */
+export function groupNameFor(t: TemplateDef): string {
+  return t.name.split('_')[0] || t.name;
 }
 
 export function valueFromResets(b: Bitmap): string {
@@ -493,7 +600,7 @@ export function bitmapFromTemplate(t: TemplateDef): Bitmap {
   const b = createBitmap({
     name: t.name,
     desc: t.desc,
-    base: t.base,
+    base: null,
     bitsPerRow: t.bitsPerRow,
     rows: t.rows,
     bitOrder: 'msb',
@@ -506,7 +613,11 @@ export function bitmapFromTemplate(t: TemplateDef): Bitmap {
 
 export function seedDoc(): Doc {
   const bitmaps = [bitmapFromTemplate(TEMPLATES[0]), bitmapFromTemplate(TEMPLATES[1])];
-  return { schemaVersion: SCHEMA_VERSION, activeId: bitmaps[0].id, bitmaps };
+  const groups: Group[] = [
+    createGroup({ name: groupNameFor(TEMPLATES[0]), base: TEMPLATES[0].base, items: [bitmaps[0].id] }),
+    createGroup({ name: groupNameFor(TEMPLATES[1]), base: TEMPLATES[1].base, items: [bitmaps[1].id] }),
+  ];
+  return { schemaVersion: SCHEMA_VERSION, activeId: bitmaps[0].id, groups, bitmaps };
 }
 
 /* ============================ 序列化 ============================ */
@@ -515,32 +626,44 @@ export interface DocFile {
   app: 'bitmap-studio';
   schemaVersion: number;
   activeId: string;
+  groups: Group[];
   bitmaps: Bitmap[];
 }
+
+export type ParseDocResult = { ok: true; doc: Doc } | { ok: false; error: string };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** 本地存档与分享链接共用的一种形状 */
 export function serializeDoc(doc: Doc): DocFile {
   return {
     app: 'bitmap-studio',
     schemaVersion: SCHEMA_VERSION,
-    activeId: doc.activeId ?? doc.bitmaps[0]?.id ?? '',
+    activeId: doc.activeId ?? doc.groups[0]?.items[0] ?? doc.bitmaps[0]?.id ?? '',
+    groups: doc.groups,
     bitmaps: doc.bitmaps,
   };
 }
 
-export function exportPayload(bitmaps: Bitmap[]): DocFile & { exportedAt: string } {
+/** 导出：只给 id 子集时，顺手裁掉空文件夹 */
+export function exportPayload(doc: Doc, only?: string[]): DocFile & { exportedAt: string } {
+  const ids = only ? new Set(only) : null;
+  const bitmaps = (ids ? doc.bitmaps.filter((b) => ids.has(b.id)) : doc.bitmaps).map((b) => ({
+    ...b,
+    fields: sortFields(b.fields),
+  }));
+  const groups = doc.groups
+    .map((g) => ({ ...g, items: ids ? g.items.filter((id) => ids.has(id)) : g.items }))
+    .filter((g) => g.items.length > 0);
   return {
     app: 'bitmap-studio',
     schemaVersion: SCHEMA_VERSION,
     activeId: bitmaps[0]?.id ?? '',
     exportedAt: new Date().toISOString(),
-    bitmaps: bitmaps.map((b) => ({ ...b, fields: sortFields(b.fields) })),
+    groups,
+    bitmaps,
   };
 }
-
-export type ParseDocResult = { ok: true; doc: Doc } | { ok: false; error: string };
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function parseField(raw: unknown): Field | null {
   if (!isRecord(raw)) return null;
@@ -568,11 +691,17 @@ function parseBitmap(raw: unknown): Bitmap | null {
   if (!name || !Array.isArray(raw.fields)) return null;
   const bpr = Number(raw.bitsPerRow);
   const rows = Number(raw.rows);
+  let base: string | null = null;
+  if (typeof raw.base === 'string' && raw.base.trim()) {
+    const parsed = parseBigInt(raw.base);
+    if (parsed === null || parsed < 0n) return null;
+    base = formatAddr(parsed);
+  }
   const b = createBitmap({
     id: typeof raw.id === 'string' && raw.id ? raw.id : undefined,
     name,
     desc: typeof raw.desc === 'string' ? raw.desc : '',
-    base: typeof raw.base === 'string' && raw.base ? raw.base : '0x0',
+    base,
     bitsPerRow: bpr === 8 || bpr === 16 ? (bpr as 8 | 16) : 32,
     rows: Number.isInteger(rows) ? Math.min(16, Math.max(1, rows)) : 1,
     bitOrder: (raw.bitOrder === 'lsb' ? 'lsb' : 'msb') as BitOrder,
@@ -588,12 +717,36 @@ function parseBitmap(raw: unknown): Bitmap | null {
   return b;
 }
 
-/** 只接受本工具导出的 schema v3 文档；其它一律给出可读的错误 */
+function parseGroup(raw: unknown): Group | null {
+  if (!isRecord(raw)) return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (!name) return null;
+  const base = parseBigInt(typeof raw.base === 'string' ? raw.base : '');
+  return createGroup({
+    id: typeof raw.id === 'string' && raw.id ? raw.id : undefined,
+    name,
+    base: base !== null && base >= 0n ? formatAddr(base) : '0x40000000',
+    items: Array.isArray(raw.items) ? raw.items.filter((id): id is string => typeof id === 'string') : [],
+  });
+}
+
+/** v3 文档：没有文件夹，所有地址按锁定收进一个默认文件夹，不偷偷改地址 */
+function docFromV3(bitmaps: Bitmap[], activeId: string): Doc {
+  const bases = bitmaps
+    .map((b) => (b.base === null ? null : parseBigInt(b.base)))
+    .filter((v): v is bigint => v !== null && v >= 0n);
+  const base = bases.length > 0 ? formatAddr(bases.reduce((a, b) => (a < b ? a : b))) : '0x40000000';
+  const group = createGroup({ name: '寄存器', base, items: bitmaps.map((b) => b.id) });
+  return { schemaVersion: SCHEMA_VERSION, activeId, groups: [group], bitmaps };
+}
+
+/** 只接受本工具导出的文档；v3 会自动升级成 v4，其它一律给出可读的错误 */
 export function parseDoc(input: unknown): ParseDocResult {
   if (!isRecord(input)) return { ok: false, error: '内容不是一个 JSON 对象' };
   if (input.app !== 'bitmap-studio') return { ok: false, error: '不是 BitMap Studio 导出的文档（缺少 app 字段）' };
-  if (input.schemaVersion !== SCHEMA_VERSION) {
-    return { ok: false, error: `schemaVersion 是 ${String(input.schemaVersion)}，当前只支持 ${SCHEMA_VERSION}` };
+  const version = Number(input.schemaVersion);
+  if (version !== 3 && version !== SCHEMA_VERSION) {
+    return { ok: false, error: `schemaVersion 是 ${String(input.schemaVersion)}，当前只支持 3 和 ${SCHEMA_VERSION}` };
   }
   if (!Array.isArray(input.bitmaps) || input.bitmaps.length === 0) {
     return { ok: false, error: '文档里没有任何位图' };
@@ -604,9 +757,56 @@ export function parseDoc(input: unknown): ParseDocResult {
     if (!b) return { ok: false, error: `第 ${i + 1} 个位图的数据不完整` };
     bitmaps.push(b);
   }
-  const activeId =
+  const pickActive = (doc: Doc): string =>
     typeof input.activeId === 'string' && bitmaps.some((b) => b.id === input.activeId)
       ? input.activeId
-      : bitmaps[0].id;
-  return { ok: true, doc: { schemaVersion: SCHEMA_VERSION, activeId, bitmaps } };
+      : doc.groups[0]?.items[0] ?? bitmaps[0].id;
+
+  if (version === 3) {
+    const doc = docFromV3(bitmaps, (input.activeId as string) ?? '');
+    doc.activeId = pickActive(doc);
+    return { ok: true, doc };
+  }
+
+  if (!Array.isArray(input.groups) || input.groups.length === 0) {
+    return { ok: false, error: '文档里没有任何文件夹' };
+  }
+  const groups: Group[] = [];
+  for (let i = 0; i < input.groups.length; i += 1) {
+    const g = parseGroup(input.groups[i]);
+    if (!g) return { ok: false, error: `第 ${i + 1} 个文件夹的数据不完整` };
+    groups.push(g);
+  }
+  const known = new Set(bitmaps.map((b) => b.id));
+  const seen = new Set<string>();
+  for (const g of groups) {
+    g.items = g.items.filter((id) => {
+      if (!known.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+  const orphans = bitmaps.filter((b) => !seen.has(b.id)).map((b) => b.id);
+  if (orphans.length > 0) groups[0].items.push(...orphans);
+  const doc: Doc = { schemaVersion: SCHEMA_VERSION, activeId: '', groups, bitmaps };
+  doc.activeId = pickActive(doc);
+  return { ok: true, doc };
+}
+
+/* ============================ 地址校验 ============================ */
+
+export function addressIssues(doc: Doc): Issue[] {
+  const out: Issue[] = [];
+  for (const slot of layoutAll(doc)) {
+    if (!slot.conflict) continue;
+    const group = doc.groups.find((g) => g.id === slot.groupId);
+    out.push({
+      id: `addr:${slot.bitmap.id}`,
+      level: 'error',
+      title: `「${slot.bitmap.name}」${slot.conflict}`,
+      detail: group ? `文件夹「${group.name}」基址 ${group.base}` : undefined,
+      bitmapId: slot.bitmap.id,
+    });
+  }
+  return out;
 }

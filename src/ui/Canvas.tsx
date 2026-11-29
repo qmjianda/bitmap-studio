@@ -131,7 +131,7 @@ export function Canvas() {
             icon="trash"
             label="删除字段 (Delete)"
             disabled={locked || !state.selIds.length}
-            onClick={() => dispatch({ t: 'field/delete', ids: state.selIds })}
+            onClick={() => dispatch({ t: 'delete/ask', pending: { kind: 'fields', ids: state.selIds, label: `${state.selIds.length} 个字段` } })}
           />
         </div>
 

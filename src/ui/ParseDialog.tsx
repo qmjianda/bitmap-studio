@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bitmap, Format } from '../model/types';
 import { bitUsage, decodeFields } from '../model/decode';
 import { parseLooseLines } from '../model/loose';
 import type { LooseBasis, LooseValue } from '../model/loose';
 import { parseBigInt, toHex } from '../model/bits';
-import { totalBits } from '../model/doc';
+import { formatAddr, layoutAll, totalBits } from '../model/doc';
 import { makeNotice, useEditor } from '../store/editor';
 import getCaretCoordinates from 'textarea-caret';
 import { useView } from './view';
@@ -87,14 +87,14 @@ const suggestName = (key: string, bitmaps: Bitmap[]): string | null => {
   return best.d <= Math.max(1, Math.floor(key.length / 3)) ? best.name : null;
 };
 
-const resolveLabel = (label: string, bitmaps: Bitmap[]): Resolution => {
+const resolveLabel = (label: string, bitmaps: Bitmap[], addrOf: (id: string) => bigint | null): Resolution => {
   const key = normalizeLabel(label);
   if (!key) return { kind: 'current' };
   const named = bitmaps.find((b) => normalizeLabel(b.name) === key);
   if (named) return { kind: 'hit', bitmap: named, via: 'name' };
   const base = parseBigInt(key);
   if (base !== null) {
-    const hit = bitmaps.find((b) => parseBigInt(b.base) === base);
+    const hit = bitmaps.find((b) => addrOf(b.id) === base);
     if (hit) return { kind: 'hit', bitmap: hit, via: 'base' };
   }
   const address = ADDRESS_LIKE.test(key);
@@ -108,6 +108,18 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
   const [prefer, setPrefer] = useState<Prefer>('hex');
   const [sug, setSug] = useState<SugState | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  /* 地址是从文件夹基址往下排出来的，位图自己不再存地址 */
+  const slotStarts = useMemo(() => {
+    const map = new Map<string, bigint>();
+    for (const s of layoutAll(state.doc)) map.set(s.bitmap.id, s.start);
+    return map;
+  }, [state.doc]);
+  const addrOf = useCallback((id: string) => slotStarts.get(id) ?? null, [slotStarts]);
+  const addrText = (id: string) => {
+    const v = addrOf(id);
+    return v === null ? '—' : formatAddr(v);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -181,7 +193,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
   const ambiguous = okLines.some((l) => l.candidates.length > 1);
 
   /* 寄存器名：能对上就用那个位图；对不上就报错，绝不悄悄拿当前位图去解读 */
-  const resolutions = okLines.map((line) => ({ line, res: resolveLabel(line.label, state.doc.bitmaps) }));
+  const resolutions = okLines.map((line) => ({ line, res: resolveLabel(line.label, state.doc.bitmaps, addrOf) }));
   const misses = resolutions.filter(
     (x): x is { line: (typeof okLines)[number]; res: Extract<Resolution, { kind: 'miss' }> } => x.res.kind === 'miss',
   );
@@ -237,7 +249,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
     }
     const parts: string[] = [];
     for (const g of groups) {
-      parts.push(`# ${g.bitmap.name} @ ${g.bitmap.base}`);
+      parts.push(`# ${g.bitmap.name} @ ${addrText(g.bitmap.id)}`);
       const head = ['输入', '值', ...g.bitmap.fields.map((f) => f.name)];
       const body = g.rows.map((r) => {
         const row = decodeFields(g.bitmap, r.value, format);
@@ -345,7 +357,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
               >
                 <span className="parse-suggest-name">{b.name}</span>
                 <span className="parse-suggest-meta">
-                  {b.base} · {totalBits(b)} 位
+                  {addrText(b.id)} · {totalBits(b)} 位
                 </span>
               </button>
             ))}
@@ -459,7 +471,7 @@ export function ParseDialog({ open, onClose }: { open: boolean; onClose: () => v
               <div className="parse-group" key={g.bitmap.id}>
                 <div className="parse-group-head">
                   <span className="parse-group-name">{g.bitmap.name}</span>
-                  <span className="mono dim">{g.bitmap.base}</span>
+                  <span className="mono dim">{addrText(g.bitmap.id)}</span>
                   <span className="dim">{totalBits(g.bitmap)} 位 · {g.rows.length} 个值</span>
                 </div>
                 <PivotTable group={g} format={format} />

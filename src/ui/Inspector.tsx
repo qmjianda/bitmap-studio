@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AccessType, Bitmap, Field, FieldType } from '../model/types';
+import type { AccessType, Bitmap, Field, FieldType, Group } from '../model/types';
 import { ACCESS_LIST, ACCESS_META, BITS_PER_ROW_OPTIONS, FIELD_TYPES, TYPE_META } from '../model/types';
 import {
+  align4,
   endsInRow,
   exportPayload,
   fieldRect,
   formatAddr,
   freeRanges,
-  nextFreeBase,
-  overlappingBitmaps,
+  groupOf,
+  layoutGroup,
   parseEnums,
   rowOfBit,
+  slotOf,
   spanBytes,
   totalBits,
   usedBits,
@@ -22,6 +24,7 @@ import {
   Badge,
   Button,
   FieldRow,
+  Icon,
   NumberInput,
   Segmented,
   Select,
@@ -29,7 +32,7 @@ import {
 } from './primitives';
 
 export function Inspector() {
-  const { state, bitmap, selected } = useEditor();
+  const { state, bitmap, selected, group } = useEditor();
   const locked = state.readOnly;
   const { focusNameSignal, format } = useView();
   const [focusTick, setFocusTick] = useState(0);
@@ -61,7 +64,9 @@ export function Inspector() {
         {selected.length > 1 ? <Badge tone="accent">{selected.length} 个字段</Badge> : null}
       </div>
       <div className="insp-body">
-        {selected.length === 0 ? (
+        {selected.length === 0 && state.groupId && group ? (
+          <GroupProps group={group} />
+        ) : selected.length === 0 ? (
           <BitmapProps bitmap={bitmap} />
         ) : selected.length === 1 ? (
           <FieldProps field={selected[0]} bitmap={bitmap} focusTick={focusTick} />
@@ -85,11 +90,101 @@ export function Inspector() {
   );
 }
 
+/* ------------------------------- 文件夹属性 ------------------------------- */
+
+function GroupProps({ group }: { group: Group }) {
+  const { state, dispatch } = useEditor();
+  const slots = useMemo(() => layoutGroup(state.doc, group), [state.doc, group]);
+  const base = parseBigInt(group.base);
+  const bytes = slots.reduce((n, s) => n + s.span, 0);
+  const last = slots[slots.length - 1];
+  const broken = slots.filter((s) => s.conflict);
+  const used = slots.length;
+  const hints: string[] = [];
+  if (base === null) hints.push('基址需要是合法地址，否则从 0x00000000 开始排。');
+  if (!used) hints.push('空文件夹不占地址。把位图拖进来，就会从基址往下排。');
+  else hints.push(`结束于 ${formatAddr(last.end)}，共 ${bytes} B。`);
+
+  return (
+    <div className="insp-stack">
+      <section className="insp-section">
+        <h3>文件夹</h3>
+        <FieldRow label="名称">
+          <TextInput
+            value={group.name}
+            selectOnFocus
+            onCommit={(v) =>
+              v.trim() &&
+              dispatch({ t: 'group/update', id: group.id, patch: { name: v.trim() }, label: '重命名文件夹' })
+            }
+          />
+        </FieldRow>
+        <FieldRow
+          label="基址"
+          hint="文件夹里第一个位图的地址，后面的按顺序往下排"
+          error={broken[0]?.conflict}
+        >
+          <TextInput
+            mono
+            value={group.base}
+            validate={(v) => (parseBigInt(v) === null ? '需要合法的地址' : '')}
+            onCommit={(v) => {
+              const n = parseBigInt(v);
+              if (n !== null)
+                dispatch({ t: 'group/update', id: group.id, patch: { base: formatAddr(align4(n)) }, label: '修改文件夹基址' });
+            }}
+          />
+        </FieldRow>
+        <p className="insp-hint">{hints.join(' ')}</p>
+      </section>
+
+      <section className="insp-section">
+        <h3>地址分配</h3>
+        <div className="insp-stats">
+          <span>{used} 个位图</span>
+          <span>{bytes} B</span>
+          <span>{base === null ? '未设置基址' : formatAddr(base)} 起</span>
+        </div>
+        {used ? (
+          <ul className="addr-list">
+            {slots.map((s) => (
+              <li key={s.bitmap.id}>
+                <button
+                  type="button"
+                  className={'addr-row' + (s.conflict ? ' is-bad' : '')}
+                  onClick={() => dispatch({ t: 'bitmap/activate', id: s.bitmap.id })}
+                  title={s.conflict ?? `${formatAddr(s.start)} – ${formatAddr(s.end - 1n)}`}
+                >
+                  <span className="mono addr-pos">{formatAddr(s.start)}</span>
+                  <span className="addr-name">{s.bitmap.name}</span>
+                  <span className="dim mono">{s.span} B</span>
+                  {s.locked ? <Icon name="lock" size={12} /> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="insp-empty">还没有位图</p>
+        )}
+      </section>
+
+      <div className="insp-btnrow">
+        <Button
+          size="sm"
+          icon="trash"
+          onClick={() => dispatch({ t: 'delete/ask', pending: { kind: 'group', id: group.id, label: group.name } })}
+        >
+          删除文件夹
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /* -------------------------------- 位图属性 -------------------------------- */
 
 function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
-  const { state, dispatch } = useEditor();
-  const [confirmDel, setConfirmDel] = useState(false);
+  const { state, dispatch, issues } = useEditor();
   const total = totalBits(bitmap);
   const used = usedBits(bitmap);
   const free = freeRanges(bitmap);
@@ -118,14 +213,16 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
     }
   };
 
-  const addrStart = parseBigInt(bitmap.base);
+  const slot = slotOf(state.doc, bitmap.id);
+  const home = groupOf(state.doc, bitmap.id);
   const addrSpan = spanBytes(bitmap);
-  const addrHint =
-    addrStart === null
-      ? '十六进制，如 0x40011000'
-      : `${formatAddr(addrStart)} – ${formatAddr(addrStart + BigInt(addrSpan - 1))} · ${addrSpan} B（${bitmap.rows} 行 × ${bitmap.bitsPerRow} 位）`;
-  const clash = overlappingBitmaps(bitmap, state.doc.bitmaps);
-  const addrClash = clash.length > 0 ? `地址和 ${clash.map((r) => r.name).join('、')} 重叠了` : undefined;
+  const isLocked = bitmap.base !== null;
+  const autoAddr = slot ? formatAddr(slot.start) : '—';
+  const addrHint = slot
+    ? `${formatAddr(slot.start)} – ${formatAddr(slot.end - 1n)} · ${addrSpan} B（${bitmap.rows} 行 × ${bitmap.bitsPerRow} 位）`
+    : '十六进制，如 0x40011000';
+  const addrIssue = issues.find((i) => i.bitmapId === bitmap.id && i.level === 'error');
+  const addrClash = addrIssue ? addrIssue.title : undefined;
 
   return (
     <div className="insp-stack">
@@ -134,29 +231,50 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
         <FieldRow label="名称">
           <TextInput value={bitmap.name} onCommit={(v) => v.trim() && patch({ name: v.trim() }, '重命名位图')} selectOnFocus />
         </FieldRow>
-        <FieldRow label="基址" hint={addrHint} error={addrClash}>
+        <FieldRow label="文件夹" hint={home ? `第 ${(slot?.index ?? 0) + 1} 个` : undefined}>
           <div className="base-row">
-            <TextInput
-              mono
-              value={bitmap.base}
-              validate={(v) => (parseBigInt(v) === null ? '需要合法的地址' : '')}
-              onCommit={(v) => {
-                const n = parseBigInt(v);
-                if (n !== null) patch({ base: '0x' + n.toString(16).toUpperCase() }, '修改基址');
-              }}
-            />
+            <span className="dim">{home ? home.name : '—'}</span>
+            {isLocked ? (
+              <Button
+                size="sm"
+                icon="lock"
+                onClick={() => dispatch({ t: 'bitmap/lock', id: bitmap.id, base: null })}
+                title="解锁，让地址重新跟着文件夹顺序走"
+              >
+                解锁
+              </Button>
+            ) : null}
+          </div>
+        </FieldRow>
+        <FieldRow label="基址" hint={isLocked ? '锁定：位置固定，后面的位图从它后面继续排' : '自动：由文件夹基址 + 顺序算出来'} error={addrClash}>
+          <div className="base-row">
+            {isLocked ? (
+              <TextInput
+                mono
+                value={bitmap.base ?? ''}
+                validate={(v) => (parseBigInt(v) === null ? '需要合法的地址' : '')}
+                onCommit={(v) => {
+                  const n = parseBigInt(v);
+                  if (n !== null) dispatch({ t: 'bitmap/lock', id: bitmap.id, base: formatAddr(align4(n)) });
+                }}
+              />
+            ) : (
+              <span className="base-auto mono">{autoAddr}</span>
+            )}
             <Button
               size="sm"
-              icon="wand"
-              onClick={() =>
-                patch({ base: nextFreeBase(state.doc.bitmaps, spanBytes(bitmap), { exceptId: bitmap.id }) }, '推算基址')
-              }
-              title="按现有位图的地址往后推算一个没被占用的基址"
+              icon="lock"
+              onClick={() => {
+                if (!slot) return;
+                dispatch({ t: 'bitmap/lock', id: bitmap.id, base: isLocked ? formatAddr(align4(slot.start)) : formatAddr(slot.start) });
+              }}
+              title={isLocked ? '重新锁定到当前位置' : '把这个位图钉在当前地址，后面的位图从它后面排'}
             >
-              推算
+              {isLocked ? '重锁' : '锁定'}
             </Button>
           </div>
         </FieldRow>
+        <p className="insp-hint">{addrHint}</p>
         <FieldRow label="描述">
           <textarea
             className="input textarea"
@@ -244,7 +362,7 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
             size="sm"
             icon="download"
             onClick={() => {
-              const blob = new Blob([JSON.stringify(exportPayload([bitmap]), null, 2)], {
+              const blob = new Blob([JSON.stringify(exportPayload(state.doc, [bitmap.id]), null, 2)], {
                 type: 'application/json',
               });
               const a = document.createElement('a');
@@ -258,18 +376,11 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
           </Button>
           <Button
             size="sm"
-            variant={confirmDel ? 'danger' : 'default'}
+            variant="danger"
             icon="trash"
-            onClick={() => {
-              if (!confirmDel) {
-                setConfirmDel(true);
-                window.setTimeout(() => setConfirmDel(false), 3000);
-                return;
-              }
-              dispatch({ t: 'bitmap/delete', id: bitmap.id });
-            }}
+            onClick={() => dispatch({ t: 'delete/ask', pending: { kind: 'bitmap', id: bitmap.id, label: bitmap.name } })}
           >
-            {confirmDel ? '确认删除？' : '删除'}
+            删除
           </Button>
         </div>
       </section>
@@ -462,7 +573,7 @@ function FieldProps({ field, bitmap, focusTick }: { field: Field; bitmap: Bitmap
           <Button size="sm" icon="edit" onClick={() => dispatch({ t: 'field/update', id: field.id, patch: { type: field.type === 'reserved' ? 'uint' : 'reserved' } })}>
             {field.type === 'reserved' ? '设为普通字段' : '标记为保留'}
           </Button>
-          <Button size="sm" variant="danger" icon="trash" onClick={() => dispatch({ t: 'field/delete', ids: [field.id] })}>
+          <Button size="sm" variant="danger" icon="trash" onClick={() => dispatch({ t: 'delete/ask', pending: { kind: 'fields', ids: [field.id], label: field.name } })}>
             删除
           </Button>
         </div>
@@ -537,7 +648,7 @@ function MultiProps({ fields, count }: { fields: Field[]; count: number }) {
 
       <section className="insp-section">
         <div className="insp-btnrow">
-          <Button size="sm" variant="danger" icon="trash" onClick={() => dispatch({ t: 'field/delete', ids: fields.map((f) => f.id) })}>
+          <Button size="sm" variant="danger" icon="trash" onClick={() => dispatch({ t: 'delete/ask', pending: { kind: 'fields', ids: fields.map((f) => f.id), label: `${fields.length} 个字段` } })}>
             删除全部
           </Button>
         </div>
