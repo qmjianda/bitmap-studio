@@ -43,6 +43,7 @@ const PATHS: Record<string, React.ReactNode> = {
   folder: <><path d="M2.5 4.6h4l1.2 1.6h5.8v6.2a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1Z" /></>,
   grip: <><circle cx="6" cy="4.5" r=".9" /><circle cx="10" cy="4.5" r=".9" /><circle cx="6" cy="8" r=".9" /><circle cx="10" cy="8" r=".9" /><circle cx="6" cy="11.5" r=".9" /><circle cx="10" cy="11.5" r=".9" /></>,
   eye: <><path d="M1.8 8S4 4 8 4s6.2 4 6.2 4-2.2 4-6.2 4S1.8 8 1.8 8Z" /><circle cx="8" cy="8" r="1.8" /></>,
+  more: <><circle cx="3.2" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="12.8" cy="8" r="1" fill="currentColor" stroke="none" /></>,
 };
 
 export function Icon({ name, size = 16, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {

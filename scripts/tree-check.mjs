@@ -138,6 +138,65 @@ export default async (cdp) => {
   const left = await dragCreate(7, 3);
   check('向左拖拽新建，虚线框对齐落点', rightGhostOk(left), JSON.stringify(left));
 
+  /* 9. 文件夹行交互：只有双击/ F2 名称才重命名，按钮不触发 */
+  await cdp.eval(`localStorage.clear()`);
+  await cdp.goto(url);
+  await cdp.sleep(500);
+
+  const center = async (sel, nth = 0) =>
+    cdp.eval(`(() => { const el = document.querySelectorAll(${JSON.stringify(sel)})[${nth}]; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const dblAt = async (p) => {
+    const send = (type, clickCount, buttons) =>
+      cdp.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount, buttons });
+    await cdp.mouse('mouseMoved', p.x, p.y);
+    await send('mousePressed', 1, 1);
+    await send('mouseReleased', 1, 0);
+    await cdp.sleep(35);
+    await send('mousePressed', 2, 1);
+    await send('mouseReleased', 2, 0);
+    await cdp.sleep(250);
+  };
+  const inlineCount = () => cdp.eval(`document.querySelectorAll('.tree-main input').length`);
+
+  await dblAt(await center('.tree-twist', 0));
+  check('双击折叠箭头不会进入重命名', (await inlineCount()) === 0);
+  await dblAt(await center('.tree-add', 0));
+  check('双击「新建位图」不会进入重命名', (await inlineCount()) === 0, `bitmaps=${await cdp.eval(`document.querySelectorAll('.tree-children .tree-row.is-bitmap').length`)}`);
+  await dblAt(await center('.tree-row.is-group .tree-main', 0));
+  check('双击文件夹名进入重命名', (await inlineCount()) === 1);
+  await cdp.key('Escape');
+  await cdp.sleep(150);
+  check('Esc 取消重命名', (await inlineCount()) === 0);
+
+  const gRow = await center('.tree-row.is-group', 0);
+  await cdp.mouse('mousePressed', gRow.x, gRow.y);
+  await cdp.mouse('mouseReleased', gRow.x, gRow.y);
+  await cdp.sleep(120);
+  await cdp.key('F2');
+  await cdp.sleep(200);
+  check('选中文件夹后 F2 进入重命名', (await inlineCount()) === 1);
+  await cdp.eval(`(() => { const i = document.querySelector('.tree-main input'); i.select(); })()`);
+  await cdp.key('UART_A');
+  await cdp.key('Enter');
+  await cdp.sleep(250);
+  check('重命名后名称更新', (await cdp.eval(`document.querySelector('.tree-row.is-group .tree-main').textContent.trim()`)) === 'UART_A');
+
+  const moreBtn = await center('.tree-row.is-group .tree-more', 0);
+  await cdp.mouse('mousePressed', moreBtn.x, moreBtn.y);
+  await cdp.mouse('mouseReleased', moreBtn.x, moreBtn.y);
+  await cdp.sleep(250);
+  const rowMenu = await cdp.eval(`[...document.querySelectorAll('.menu .menu-item')].map((e) => e.textContent.trim())`);
+  check('⋯ 菜单含重命名与删除', rowMenu.some((t) => t.includes('重命名')) && rowMenu.some((t) => t.includes('删除')), JSON.stringify(rowMenu));
+  await cdp.key('Escape');
+  await cdp.sleep(150);
+
+  await cdp.mouse('mousePressed', gRow.x, gRow.y);
+  await cdp.mouse('mouseReleased', gRow.x, gRow.y);
+  await cdp.sleep(120);
+  await cdp.key('ArrowDown');
+  await cdp.sleep(200);
+  check('↓ 键把选中移到第一个寄存器', (await cdp.eval(`document.activeElement.className`)).includes('is-bitmap'));
+
   /* 截图用默认种子文档 */
   await cdp.eval(`localStorage.clear()`);
   await cdp.goto(url);

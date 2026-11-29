@@ -2907,6 +2907,15 @@ body.is-row-resizing {
   -webkit-user-select: none;
 }
 
+.tree-row:focus {
+  outline: none;
+}
+
+.tree-row:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline-offset: -1px;
+}
+
 .tree-row.is-group {
   height: 28px;
   gap: 5px;
@@ -3071,8 +3080,23 @@ body.is-row-resizing {
   color: #98a4b5;
 }
 
-.tree-add {
+.tree-actions {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.tree-row:hover .tree-actions,
+.tree-row:focus-visible .tree-actions,
+.tree-actions:focus-within {
+  opacity: 1;
+}
+
+.tree-add,
+.tree-more {
   display: grid;
   place-items: center;
   padding: 2px;
@@ -3081,16 +3105,10 @@ body.is-row-resizing {
   background: none;
   color: #8996a8;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease;
 }
 
-.tree-row.is-group:hover .tree-add,
-.tree-add:focus-visible {
-  opacity: 1;
-}
-
-.tree-add:hover {
+.tree-add:hover,
+.tree-more:hover {
   background: #dfe6f0;
   color: var(--text);
 }

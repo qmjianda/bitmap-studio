@@ -269,12 +269,113 @@ export function Library() {
     .filter((row) => q === '' || row.nameHit || row.items.length > 0);
   const shown = groups.reduce((n, row) => n + row.items.length, 0);
 
+  /* ------------------------------ 行交互（键盘 / 菜单） ------------------------------ */
+
+  const rowEls = () => Array.from(listRef.current?.querySelectorAll<HTMLElement>('.tree-row') ?? []);
+
+  const focusAt = (i: number) => {
+    const list = rowEls();
+    if (!list.length) return;
+    const el = list[Math.max(0, Math.min(list.length - 1, i))];
+    el.focus();
+    if (el.dataset.bid) dispatch({ t: 'bitmap/activate', id: el.dataset.bid });
+    else if (el.dataset.gid) dispatch({ t: 'group/select', id: el.dataset.gid });
+  };
+
+  const startRename = (kind: 'group' | 'bitmap', id: string) => {
+    if (kind === 'group') {
+      const g = doc.groups.find((x) => x.id === id);
+      if (g) setEditing({ kind: 'group', id, value: g.name });
+    } else {
+      const b = byId.get(id);
+      if (b) setEditing({ kind: 'bitmap', id, value: b.name });
+    }
+  };
+
+  const askDelete = (kind: 'group' | 'bitmap', id: string) => {
+    if (kind === 'group') {
+      const g = doc.groups.find((x) => x.id === id);
+      if (g) dispatch({ t: 'delete/ask', pending: { kind: 'group', id, label: g.name } });
+    } else {
+      const b = byId.get(id);
+      if (b) dispatch({ t: 'delete/ask', pending: { kind: 'bitmap', id, label: b.name } });
+    }
+  };
+
+  /** 树的标准键盘操作：↑↓ 移动、←→ 折叠展开、F2 重命名、Delete 删除、Enter 折叠 */
+  const onRowKey = (e: React.KeyboardEvent<HTMLElement>, kind: 'group' | 'bitmap', id: string) => {
+    const el = e.currentTarget;
+    const list = rowEls();
+    const idx = list.indexOf(el);
+    switch (e.key) {
+      case 'F2':
+        e.preventDefault();
+        startRename(kind, id);
+        break;
+      case 'Delete':
+      case 'Backspace':
+        e.preventDefault();
+        askDelete(kind, id);
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        focusAt(idx + 1);
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        focusAt(idx - 1);
+        break;
+      case 'Home':
+        e.preventDefault();
+        focusAt(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        focusAt(list.length - 1);
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        if (kind === 'group') {
+          if (collapsed.has(id) && q === '') toggle(id);
+          else if (!collapsed.has(id)) focusAt(idx + 1);
+        }
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        if (kind === 'group') {
+          if (!collapsed.has(id)) toggle(id);
+        } else {
+          const parent = el.dataset.gid;
+          const gi = list.findIndex((x) => !x.dataset.bid && x.dataset.gid === parent);
+          if (gi >= 0) focusAt(gi);
+        }
+        break;
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        if (kind === 'group') toggle(id);
+        break;
+      default:
+        break;
+    }
+  };
+
+  /** hover 出来的「⋯」按钮：菜单贴在按钮下方，不抢行的选中/拖动 */
+  const openRowMenu = (e: React.MouseEvent, kind: 'group' | 'bitmap', id: string) => {
+    e.stopPropagation();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ x: r.left, y: r.bottom + 4, kind, id });
+  };
+
+  const stopDbl = (e: React.MouseEvent) => e.stopPropagation();
+
   const renderName = (kind: 'group' | 'bitmap', id: string, name: string, onSave: (v: string) => void) =>
     editing?.kind === kind && editing.id === id ? (
       <input
         className="inline-input"
         autoFocus
         value={editing.value}
+        onFocus={(e) => e.currentTarget.select()}
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
         onChange={(e) => setEditing({ kind, id, value: e.target.value })}
@@ -345,10 +446,16 @@ export function Library() {
                 role="treeitem"
                 aria-expanded={open}
                 aria-level={1}
-                onClick={() => dispatch({ t: 'group/select', id: g.id })}
-                onDoubleClick={() => setEditing({ kind: 'group', id: g.id, value: g.name })}
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.focus();
+                  dispatch({ t: 'group/select', id: g.id });
+                }}
+                onKeyDown={(e) => onRowKey(e, 'group', g.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  e.currentTarget.focus();
+                  dispatch({ t: 'group/select', id: g.id });
                   setMenu({ x: e.clientX, y: e.clientY, kind: 'group', id: g.id });
                 }}
               >
@@ -366,7 +473,14 @@ export function Library() {
                 <span className="tree-folder">
                   <Icon name={open ? 'folder' : 'folder'} size={14} />
                 </span>
-                <span className="tree-main">
+                <span
+                  className="tree-main"
+                  onDoubleClick={(e) => {
+                    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+                    e.stopPropagation();
+                    setEditing({ kind: 'group', id: g.id, value: g.name });
+                  }}
+                >
                   {renderName('group', g.id, g.name, (v) =>
                     dispatch({ t: 'group/update', id: g.id, patch: { name: v }, label: '重命名文件夹' }),
                   )}
@@ -375,17 +489,30 @@ export function Library() {
                   {formatAddr((gSlots[0]?.start ?? parseAddr(g.base)) ?? 0n)}
                 </span>
                 <span className="tree-count">{q ? items.length : g.items.length}</span>
-                <button
-                  type="button"
-                  className="tree-add"
-                  title="在这个文件夹里新建位图"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addBitmap(g.id);
-                  }}
-                >
-                  <Icon name="plus" size={12} />
-                </button>
+                <span className="tree-actions">
+                  <button
+                    type="button"
+                    className="tree-add"
+                    title="在这个文件夹里新建位图"
+                    onDoubleClick={stopDbl}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addBitmap(g.id);
+                    }}
+                  >
+                    <Icon name="plus" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-more"
+                    aria-label="文件夹操作"
+                    title="文件夹操作"
+                    onDoubleClick={stopDbl}
+                    onClick={(e) => openRowMenu(e, 'group', g.id)}
+                  >
+                    <Icon name="more" size={13} />
+                  </button>
+                </span>
               </div>
 
               {open ? (
@@ -415,17 +542,30 @@ export function Library() {
                           (lineBefore ? ' is-drop-before' : '') +
                           (lineAfter ? ' is-drop-after' : '')
                         }
+                        tabIndex={-1}
                         onPointerDown={(e) => startDrag(e, b.id)}
-                        onClick={() => dispatch({ t: 'bitmap/activate', id: b.id })}
-                        onDoubleClick={() => setEditing({ kind: 'bitmap', id: b.id, value: b.name })}
+                        onClick={(e) => {
+                          e.currentTarget.focus();
+                          dispatch({ t: 'bitmap/activate', id: b.id });
+                        }}
+                        onKeyDown={(e) => onRowKey(e, 'bitmap', b.id)}
                         onContextMenu={(e) => {
                           e.preventDefault();
+                          e.currentTarget.focus();
+                          dispatch({ t: 'bitmap/activate', id: b.id });
                           setMenu({ x: e.clientX, y: e.clientY, kind: 'bitmap', id: b.id });
                         }}
                         title={`${b.name} · ${slot ? `${formatAddr(slot.start)} – ${formatAddr(slot.end - 1n)}` : ''}`}
                       >
                         <span className="tree-tick" aria-hidden="true" />
-                        <span className="tree-main">
+                        <span
+                          className="tree-main"
+                          onDoubleClick={(e) => {
+                            if ((e.target as HTMLElement).tagName === 'INPUT') return;
+                            e.stopPropagation();
+                            setEditing({ kind: 'bitmap', id: b.id, value: b.name });
+                          }}
+                        >
                           {renderName('bitmap', b.id, b.name, (v) =>
                             dispatch({ t: 'bitmap/update', id: b.id, patch: { name: v }, label: '重命名位图' }),
                           )}
@@ -439,6 +579,18 @@ export function Library() {
                             <Icon name="lock" size={11} />
                           </span>
                         ) : null}
+                        <span className="tree-actions" onPointerDown={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="tree-more"
+                            aria-label="位图操作"
+                            title="位图操作"
+                            onDoubleClick={stopDbl}
+                            onClick={(e) => openRowMenu(e, 'bitmap', b.id)}
+                          >
+                            <Icon name="more" size={13} />
+                          </button>
+                        </span>
                       </div>
                     );
                   })}
