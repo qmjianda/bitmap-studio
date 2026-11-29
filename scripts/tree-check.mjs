@@ -109,6 +109,39 @@ export default async (cdp) => {
   const stack = await cdp.eval(`({h:+getComputedStyle(document.querySelector('.cell-hover')).zIndex, f:+getComputedStyle(document.querySelector('.field')).zIndex})`);
   check('位悬停框在字段之上', stack.h > stack.f, `hover=${stack.h} field=${stack.f}`);
 
+  /* 8. 拖拽新建：向左、向右拖出的虚线框要和落点一致 */
+  const geo = await cdp.eval(`(() => { localStorage.setItem('bitmapstudio.v4', JSON.stringify({app:'bitmap-studio',schemaVersion:4,activeId:'bmt',groups:[{id:'gt',name:'T',base:'0x50000000',items:['bmt']}],bitmaps:[{id:'bmt',name:'T',desc:'',base:null,bitsPerRow:32,rows:1,bitOrder:'msb',value:'0x0',fields:[]}]})); location.reload(); return 1; })()`);
+  await cdp.sleep(900);
+  const cells = await cdp.eval(`(() => { const rc=document.querySelector('.row-cells').getBoundingClientRect(); return {x:rc.x,y:rc.y,w:rc.width,h:rc.height}; })()`);
+  const cellW = cells.w / 32;
+  const midY = cells.y + cells.h / 2;
+  const atCol = (c) => ({ x: cells.x + (c + 0.5) * cellW, y: midY });
+  const dragCreate = async (from, to) => {
+    const a = atCol(from);
+    const b2 = atCol(to);
+    await cdp.mouse('mouseMoved', a.x, a.y);
+    await cdp.mouse('mousePressed', a.x, a.y);
+    for (let i = 1; i <= 6; i++) {
+      const x = a.x + ((b2.x - a.x) * i) / 6;
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: a.y, button: 'left', buttons: 1 });
+      await cdp.sleep(30);
+    }
+    const ghost = await cdp.eval(`(() => { const el=document.querySelector('.drag-ghost'); return el ? {left:el.style.left, w:el.style.width, label:el.querySelector('.drag-ghost-label').textContent} : null; })()`);
+    await cdp.mouse('mouseReleased', b2.x, b2.y);
+    await cdp.sleep(220);
+    const field = await cdp.eval(`(() => { const el=document.querySelector('.field'); return el ? {left:getComputedStyle(el).left, a:el.getAttribute('aria-label')} : null; })()`);
+    return { ghost, field };
+  };
+  const rightGhostOk = (r) => r.ghost && r.field && r.ghost.left === r.field.left && r.ghost.label.startsWith(r.field.a.split('，').pop());
+  const right = await dragCreate(3, 7); // MSB：bit 28 -> bit 24
+  check('向右拖拽新建，虚线框对齐落点', rightGhostOk(right), JSON.stringify(right));
+  const left = await dragCreate(7, 3);
+  check('向左拖拽新建，虚线框对齐落点', rightGhostOk(left), JSON.stringify(left));
+
+  /* 截图用默认种子文档 */
+  await cdp.eval(`localStorage.clear()`);
+  await cdp.goto(url);
+  await cdp.sleep(300);
   await cdp.shot('docs/tree-view.png');
   console.log(out.join('\n'));
   const failed = out.filter((l) => l.startsWith('FAIL')).length;

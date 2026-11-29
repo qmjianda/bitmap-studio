@@ -180,6 +180,8 @@ export function BitGrid() {
 
       if (s.kind === 'create') {
         const { startBit, width } = bitsFromCols(b, s.anchorRow, s.anchorCol, col);
+        // 向左拖与向右拖要给出同一个矩形：锚点不一定是最左列
+        s.col = Math.min(s.anchorCol, col);
         s.row = s.anchorRow;
         s.candidate = [{ id: 'new', startBit, width }];
         s.valid = canPlace(b, startBit, width);
