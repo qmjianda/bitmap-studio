@@ -32,7 +32,7 @@ import {
 } from './primitives';
 
 export function Inspector() {
-  const { state, bitmap, selected, group } = useEditor();
+  const { state, dispatch, bitmap, selected, group } = useEditor();
   const locked = state.readOnly;
   const { focusNameSignal, format } = useView();
   const [focusTick, setFocusTick] = useState(0);
@@ -59,9 +59,38 @@ export function Inspector() {
   return (
     <aside className={`inspector${locked ? ' is-locked' : ''}`}>
       <div className="insp-head">
-        <span>属性</span>
+        <nav className="crumbs" aria-label="当前位置">
+          {group ? (
+            <>
+              <button
+                type="button"
+                className={'crumb' + (selected.length === 0 && state.groupId ? ' is-current' : '')}
+                onClick={() => dispatch({ t: 'group/select', id: group.id })}
+                title={`文件夹 ${group.name} 的地址分配`}
+              >
+                {group.name}
+              </button>
+              <span className="crumb-sep">›</span>
+            </>
+          ) : null}
+          <button
+            type="button"
+            className={'crumb' + (selected.length === 0 && !state.groupId ? ' is-current' : '')}
+            onClick={() => dispatch({ t: 'bitmap/activate', id: bitmap.id })}
+            title={`${bitmap.name} 的寄存器属性`}
+          >
+            {bitmap.name}
+          </button>
+          {selected.length ? (
+            <>
+              <span className="crumb-sep">›</span>
+              <span className="crumb is-current" title="当前选中的字段">
+                {selected.length === 1 ? selected[0].name : `${selected.length} 个字段`}
+              </span>
+            </>
+          ) : null}
+        </nav>
         {locked ? <Badge tone="neutral">只读</Badge> : null}
-        {selected.length > 1 ? <Badge tone="accent">{selected.length} 个字段</Badge> : null}
       </div>
       <div className="insp-body">
         {selected.length === 0 && state.groupId && group ? (

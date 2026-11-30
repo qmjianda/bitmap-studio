@@ -203,19 +203,20 @@ export function reducer(state: EditorState, action: Action): EditorState {
         notice: action.on ? null : makeNotice('已接管文档，现在可以编辑了', 'success'),
       };
 
-    case 'bitmap/activate':
-      if (action.id === state.doc.activeId) {
-        // 同一张位图：只把「文件夹被选中」的状态清掉
-        return state.groupId === null ? state : { ...state, groupId: null };
-      }
+    case 'bitmap/activate': {
+      const same = action.id === state.doc.activeId;
+      // 点的是同一张位图、也没选字段：没有可变化的东西
+      if (same && state.selIds.length === 0 && state.primaryId === null && state.groupId === null) return state;
       return {
         ...state,
-        doc: { ...state.doc, activeId: action.id },
+        doc: same ? state.doc : { ...state.doc, activeId: action.id },
+        // 激活位图 = 回到「这个寄存器」这一层，右侧显示寄存器属性
         selIds: [],
         primaryId: null,
         cursor: null,
         groupId: null,
       };
+    }
 
     case 'bitmap/add': {
       const home = state.doc.activeId ? groupOf(state.doc, state.doc.activeId) : undefined;

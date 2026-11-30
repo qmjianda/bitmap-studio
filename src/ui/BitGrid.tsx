@@ -355,9 +355,10 @@ export function BitGrid() {
     const scroll = scrollRef.current;
     if (!scroll) return;
 
-    // 点在表头（位号）/行标签上不做拖拽
+    // 点在表头（位号）/行标签上不做拖拽：顺手回到寄存器属性
     if (target.closest('.grid-head') || target.closest('.row-label')) {
       scroll.focus();
+      if (state.selIds.length) dispatch({ t: 'select', ids: [] });
       return;
     }
 

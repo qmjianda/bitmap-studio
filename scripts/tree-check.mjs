@@ -197,6 +197,38 @@ export default async (cdp) => {
   await cdp.sleep(200);
   check('↓ 键把选中移到第一个寄存器', (await cdp.eval(`document.activeElement.className`)).includes('is-bitmap'));
 
+  /* 10. 属性面板的层级路径：点寄存器 / 点行标签都能回到寄存器属性 */
+  const pressAt = async (p) => {
+    await cdp.mouse('mouseMoved', p.x, p.y);
+    await cdp.mouse('mousePressed', p.x, p.y);
+    await cdp.mouse('mouseReleased', p.x, p.y);
+    await cdp.sleep(180);
+  };
+  const bodyText = () => cdp.eval(`document.querySelector('.insp-body').textContent`);
+  const crumbText = () => cdp.eval(`[...document.querySelectorAll('.crumbs .crumb')].map((e) => e.textContent.trim()).join(' › ')`);
+
+  await pressAt(await center('.field', 1));
+  check('点字段后右侧是字段属性', (await bodyText()).includes('起始位'), await crumbText());
+
+  await pressAt(await center('.tree-row.is-bitmap.is-active', 0));
+  check('点侧栏里的寄存器回到寄存器属性', (await bodyText()).includes('每行位数'), await crumbText());
+
+  await pressAt(await center('.field', 1));
+  check('再次选中字段', (await bodyText()).includes('起始位'));
+  await pressAt(await center('.row-label', 0));
+  check('点网格行标签回到寄存器属性', (await bodyText()).includes('每行位数'), await crumbText());
+
+  await pressAt(await center('.field', 1));
+  await pressAt(await center('.crumbs .crumb', 0));
+  check('点路径里的文件夹显示文件夹属性', (await bodyText()).includes('地址分配'), await crumbText());
+
+  await pressAt(await center('.crumbs .crumb', 1));
+  check('点路径里的寄存器名称回到寄存器属性', (await bodyText()).includes('每行位数'), await crumbText());
+
+  const crumbs = await cdp.eval(`[...document.querySelectorAll('.crumbs .crumb')].map((e) => e.textContent.trim())`);
+  const firstGroup = await cdp.eval(`document.querySelector('.tree-row.is-group .tree-main').textContent.trim()`);
+  check('路径显示 文件夹 › 寄存器', crumbs.length === 2 && crumbs[0] === firstGroup && crumbs[1] === 'UART_CTRL', JSON.stringify(crumbs));
+
   /* 截图用默认种子文档 */
   await cdp.eval(`localStorage.clear()`);
   await cdp.goto(url);

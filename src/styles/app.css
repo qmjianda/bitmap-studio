@@ -1443,13 +1443,55 @@ body.is-row-resizing {
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 10px 0 8px;
   border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 600;
+}
+
+/* 属性面板顶部的层级路径：文件夹 › 寄存器 › 字段，点上级回到上一层 */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.crumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
   color: var(--text-3);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.crumb:hover {
+  background: var(--surface-2, #f0f3f8);
+  color: var(--text);
+}
+
+.crumb.is-current {
+  color: var(--text);
+  font-weight: 600;
+  cursor: default;
+}
+
+.crumb.is-current:hover {
+  background: none;
+}
+
+.crumb-sep {
+  flex: 0 0 auto;
+  color: var(--text-4);
 }
 
 .insp-body {
