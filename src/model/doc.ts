@@ -2,7 +2,7 @@ import type { AccessType, Bitmap, BitOrder, Doc, Field, FieldType, Group } from 
 import { ACCESS_LIST, FIELD_TYPES } from './types';
 import { insertField, maskOf, parseBigInt, toHex } from './bits';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 let seq = 0;
 export function newId(): string {
@@ -91,7 +91,7 @@ export function freeRanges(b: Bitmap): Range[] {
 
 /* ============================ 地址 ============================ */
 
-/** 一行占几个字节：8 位一行就是 1 字节，32 位一行就是 4 字节 */
+/** 一行占几个字节：8 位一行就是 1 字节，32 位一行就是 4 字节，64 位一行就是 8 字节 */
 export const rowBytes = (b: Bitmap): number => Math.max(1, Math.round(b.bitsPerRow / 8));
 
 /** 整个位图占用的地址跨度（字节）= 行数 × 每行字节数 */
@@ -344,8 +344,8 @@ export function validate(b: Bitmap): Issue[] {
       issues.push({
         id: `crossrow:${f.id}`,
         level: 'error',
-        title: `字段「${f.name}」跨越 DW 边界`,
-        detail: `单个字段不能跨越两个寄存器，请拆分为两个字段或调整位置`,
+        title: `字段「${f.name}」跨越行边界`,
+        detail: `单个字段不能跨越两行（当前每行 ${b.bitsPerRow} 位），请调整位置或拆分为两个字段`,
         fieldId: f.id,
       });
     }
@@ -702,7 +702,7 @@ function parseBitmap(raw: unknown): Bitmap | null {
     name,
     desc: typeof raw.desc === 'string' ? raw.desc : '',
     base,
-    bitsPerRow: bpr === 8 || bpr === 16 ? (bpr as 8 | 16) : 32,
+    bitsPerRow: bpr === 8 || bpr === 16 || bpr === 64 ? (bpr as 8 | 16 | 64) : 32,
     rows: Number.isInteger(rows) ? Math.min(16, Math.max(1, rows)) : 1,
     bitOrder: (raw.bitOrder === 'lsb' ? 'lsb' : 'msb') as BitOrder,
     value: typeof raw.value === 'string' && raw.value ? raw.value : '0x0',
@@ -740,13 +740,13 @@ function docFromV3(bitmaps: Bitmap[], activeId: string): Doc {
   return { schemaVersion: SCHEMA_VERSION, activeId, groups: [group], bitmaps };
 }
 
-/** 只接受本工具导出的文档；v3 会自动升级成 v4，其它一律给出可读的错误 */
+/** 只接受本工具导出的文档；v3/v4 会自动升级成 v5，其它一律给出可读的错误 */
 export function parseDoc(input: unknown): ParseDocResult {
   if (!isRecord(input)) return { ok: false, error: '内容不是一个 JSON 对象' };
   if (input.app !== 'bitmap-studio') return { ok: false, error: '不是 BitMap Studio 导出的文档（缺少 app 字段）' };
   const version = Number(input.schemaVersion);
-  if (version !== 3 && version !== SCHEMA_VERSION) {
-    return { ok: false, error: `schemaVersion 是 ${String(input.schemaVersion)}，当前只支持 3 和 ${SCHEMA_VERSION}` };
+  if (version !== 3 && version !== 4 && version !== SCHEMA_VERSION) {
+    return { ok: false, error: `schemaVersion 是 ${String(input.schemaVersion)}，当前只支持 3、4 和 ${SCHEMA_VERSION}` };
   }
   if (!Array.isArray(input.bitmaps) || input.bitmaps.length === 0) {
     return { ok: false, error: '文档里没有任何位图' };

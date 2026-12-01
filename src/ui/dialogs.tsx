@@ -119,7 +119,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       open={open}
       onClose={onClose}
       title="导入位图"
-      description="本工具导出的 JSON（schema v4）。"
+      description="本工具导出的 JSON（schema v5，支持 64 位行）。"
       width={620}
       icon="upload"
       footer={
@@ -382,7 +382,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
         ))}
       </div>
       <p className="help-note">
-        单个字段不允许跨 32 位（一个 DW）边界；重叠的字段不会被放置。字段位置以起始位 + 位宽存储，改每行位数或位序只影响显示；若改小布局，越界字段会被标为冲突而不是被删除。
+        单个字段不能跨越行边界（行宽 8/16/32/64 位）；重叠的字段不会被放置。字段位置以起始位 + 位宽存储，改每行位数或位序只影响显示；若改小布局，越界字段会被标为冲突而不是被删除。
       </p>
     </Modal>
   );

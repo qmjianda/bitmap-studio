@@ -1,0 +1,28 @@
+{
+  "schema": "bitmap-store/1",
+  "name": "BitMap Studio 官方定义商店",
+  "description": "可被 BitMap Studio 直接安装的位图定义包。每个包都是合法的 schema v5 文档，支持 64 位行。",
+  "homepage": "https://qmjianda.github.io/bitmap-studio/",
+  "updatedAt": "2026-11-30T16:20:43Z",
+  "packs": [
+    {
+      "id": "nvme-1.4-ch4",
+      "name": "NVMe 1.4 第 4 章 · 数据结构",
+      "version": "2.0.0",
+      "summary": "SQE、CQE、PRP、SGL 与列表项，共 12 张 64 位逐位结构图。",
+      "author": "BitMap Studio",
+      "license": "MIT",
+      "tags": [
+        "nvme",
+        "storage",
+        "pcie",
+        "spec"
+      ],
+      "file": "packs/nvme-1.4-ch4.json",
+      "sha256": "c01dcaf4e35b06ec9dd0347f5ecb7cf6cda168cddd5a3efde913ee304d5637e7",
+      "size": 28868,
+      "bitmapCount": 12,
+      "updatedAt": "2026-12-01"
+    }
+  ]
+}

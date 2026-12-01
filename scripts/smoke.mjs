@@ -18,7 +18,7 @@ check('位图列表 2 项', qa('.tree-row.is-bitmap').length === 2, `got ${qa('.
 check('文件夹 2 个', qa('.tree-row.is-group').length === 2, `got ${qa('.tree-row.is-group').length}`);
 check('模板卡 ≥ 4', qa('.template-card').length >= 4, `got ${qa('.template-card').length}`);
 check('文本含 UART_CTRL', text().includes('UART_CTRL'));
-check('文本含 schema', text().includes('schema v4'));
+check('文本含 schema', text().includes('schema v5'));
 
 check('位号首列为 31 (MSB)', (qa('.bit-head')[0]?.textContent ?? '') === '31', qa('.bit-head')[0]?.textContent ?? '');
 
@@ -64,7 +64,7 @@ try {
 } catch {
   /* ignore */
 }
-check('导出 JSON 合法', !!parsed && parsed.schemaVersion === 4 && Array.isArray(parsed.groups) && Array.isArray(parsed.bitmaps));
+check('导出 JSON 合法', !!parsed && parsed.schemaVersion >= 4 && Array.isArray(parsed.groups) && Array.isArray(parsed.bitmaps));
 await key('Escape');
 check('Esc 关闭对话框', !q('.json-box'));
 

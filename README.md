@@ -13,10 +13,14 @@
 不联网、不装依赖，双击即用）。源码是模块化的 Vite + React 19 + TypeScript，
 用成熟框架保证交互质量，用构建步骤保证交付只有一个文件。
 
+共享定义走「定义商店」：一个静态 `catalog.json` + 若干 pack，默认内置 NVMe 1.4
+第 4 章数据结构作为示例；商店地址可改，也可以整个自建。详见 [docs/store.md](docs/store.md)。
+
 ![默认界面](docs/tree-view.png)
 
 界面分三栏：左侧文件夹树与模板，中间位网格与寄存器值条，右侧属性面板，底部是
 字段表 / 值解码 / 校验。文件夹带一个基址，里面的寄存器自上而下推算地址。
+左右两栏可拖动分隔条调整宽度（双击恢复默认，聚焦后可用方向键微调），宽度会记住。
 
 ![解析寄存器值](docs/parse-batch.png)
 
@@ -36,8 +40,9 @@
    示例自带 `UART` / `GPIO` 两个文件夹；下方四个模板（UART / GPIO / DMA / TIMER）
    各建一个同基址的新文件夹，不会挤进现有文件夹。
 2. 画布上拖拽即编辑，右侧属性面板改细节，底部面板看字段表 / 值解码 / 校验结果。
-3. 所有改动自动存进浏览器 localStorage（键 `bitmapstudio.v4`），关掉页面再开还在。
+3. 所有改动自动存进浏览器 localStorage（键 `bitmapstudio.v5`），关掉页面再开还在。
 4. 顶栏「导出」得到 JSON：可以在别的机器上「导入」，也可以作为交付物入库。
+5. 顶栏「商店」可以浏览共享定义包，一键安装；默认商店是 `./store/`，地址随时可改。
 
 > 根目录的 `index.html` 是开发入口（引用 `/src/main.tsx`），不能直接双击；
 > 要分发的永远是 `dist/index.html`。
@@ -46,9 +51,9 @@
 
 **画布**（`src/ui/BitGrid.tsx`）
 
-- 32 位一行（可选 8 / 16 / 32 列），支持 MSB / LSB 两种位序显示。
+- 每行 8 / 16 / 32 / 64 位可选（64 位即一个 QWORD），支持 MSB / LSB 两种位序显示。
 - 空白处横向拖拽：新建字段，自动吸附到整位；拖拽中实时预览合法 / 非法放置。
-- 拖动字段主体：整体移动，自动限制在本 DW 行内，越界或重叠即变红、松手不生效。
+- 拖动字段主体：整体移动，自动限制在本行内，越界或重叠即变红、松手不生效。
 - 拖左右边缘手柄：改位宽。
 - 自动适配宽度、50%–200% 缩放、悬停显示字段摘要、双击标题栏外区域清空选择。
 - 拖到边缘时画布自动滚动。
@@ -94,7 +99,7 @@
 
 **校验**（`src/model/doc.ts` 的 `validate`）
 
-错误（红）：位段越界、跨 DW 边界、字段重叠、重名、复位值超宽、枚举值超宽。
+错误（红）：位段越界、跨行边界、字段重叠、重名、复位值超宽、枚举值超宽。
 提醒（黄）：未覆盖的位。状态栏与「检查」页同步显示，点击问题直接跳到对应字段。
 
 **值解码**
@@ -138,11 +143,26 @@
 - 打开链接不会覆盖接收方本地已有的文档（只读期间自动保存是关闭的），接管后才写入。
 - 同一个标签页里粘贴链接也能生效（监听 `hashchange`）。
 
+**定义商店**（顶栏「商店」，`src/ui/StoreDialog.tsx`）
+
+- 静态协议：`catalog.json` 索引 + `packs/*.json` 定义包；pack 本身就是一份 schema v5
+  文档，额外带可选的 `pack` 元数据，所以「商店安装」和「本地导入」读的是同一种文件。
+- 默认地址 `./store/` 跟 App 同源；商店弹窗里可以改成公司内网、GitHub Pages 或任意
+  静态站点，支持 `?store=` 覆盖，选择记在 `bitmapstudio.store.v1`。
+- 安装前依次校验大小、sha256（有就校验）、`parseDoc`、逐位图 `validate`，再按
+  「合并 / 替换」导入；替换需要二次确认，只读分享视图里禁用安装。
+- 官方商店带 NVMe 1.4 第 4 章示例（SQE / CQE / PRP / SGL / Namespace / Controller List），
+  也是「定义包能长什么样」的广告样例。自建与发布流程见 [docs/store.md](docs/store.md)。
+
+![定义商店：官方 NVMe 包与安装入口](docs/store-dialog.png)
+
+![NVMe SQE 的 512 位定义](docs/nvme-sqe.png)
+
 **文档**
 
 - 左侧可建文件夹、可建多个位图（一块寄存器 / 一组寄存器）、复制、重命名、单独导出。
 - 删除字段 / 位图 / 文件夹都会先弹确认框；删完可以撤销，地址链自动重排。
-- 导入只接受本工具导出的 JSON（`app/schemaVersion/groups/bitmaps` 齐全、v4）；
+- 导入只接受本工具导出的 JSON（`app/schemaVersion/groups/bitmaps` 齐全、v5）；
   其它内容会直接报错，不做猜测或静默修正。
 - 120 步撤销 / 重做，1 秒内的同类编辑自动合并为一步。
 
@@ -164,12 +184,81 @@
 | 缩放 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | 帮助 | `F1` 或 `Ctrl+/` |
 
-## 4. 数据结构（schema v4）
+## 4. 定义商店
+
+商店是纯静态的：一个目录、一份索引、若干 JSON，没有后端、没有账号。
+
+```
+public/store/
+├── catalog.json          # 索引：包列表 / 版本 / 文件 / sha256
+├── catalog.schema.json   # 索引的 JSON Schema
+├── packs/
+│   └── nvme-1.4-ch4.json # 首个官方包：12 张位图
+├── verify.mjs            # 零依赖校验：哈希 / 字段边界 / 引用
+└── README.md             # 商店自身的发布说明
+```
+
+构建时 Vite 会把 `public/store/` 复制到 `dist/store/`，所以单文件产物旁边多一个
+`store/` 目录；把这两个一起发布，默认地址就能直接工作。只发 `index.html` 时，
+商店会提示“连不上”，但不影响编辑、导入、导出和分享。
+
+### 4.1 目录格式
+
+```json
+{
+  "schema": "bitmap-store/1",
+  "name": "BitMap Studio 官方定义商店",
+  "packs": [
+    {
+      "id": "nvme-1.4-ch4",
+      "name": "NVMe 1.4 · 第 4 章数据结构",
+      "version": "2.0.0",
+      "summary": "SQE、CQE、PRP、SGL、Namespace/Controller List 的位级定义。",
+      "author": "BitMap Studio",
+      "license": "MIT",
+      "tags": ["nvme", "storage", "pcie", "spec"],
+      "file": "packs/nvme-1.4-ch4.json",
+      "sha256": "c01dcaf4e35b06ec9dd0347f5ecb7cf6cda168cddd5a3efde913ee304d5637e7",
+      "size": 28868,
+      "bitmapCount": 12
+    }
+  ]
+}
+```
+
+`file` 相对 `catalog.json` 解析，也允许绝对 URL。`sha256` / `size` / `bitmapCount`
+可选，但官方目录全部填写，App 会在安装前核对。
+
+### 4.2 发布自己的包
+
+1. App 里画好，导出 JSON。
+2. 顶层加 `pack` 元数据：`id / name / version / summary / author / license / source / tags`。
+3. 放到 `packs/<id>.json`，在 `catalog.json` 增加一项。
+4. 算哈希与大小：
+
+```bash
+node -e "const fs=require('fs'),c=require('crypto');const b=fs.readFileSync('packs/vendor-uart.json');console.log(c.createHash('sha256').update(b).digest('hex'), b.length)"
+```
+
+5. 校验：`node public/store/verify.mjs`（已接入 `npm test`）。
+
+### 4.3 自建商店
+
+- **同源**：把 `public/store/` 原样放到站点，保持 `./store/`，App 不用改。
+- **独立站点**：把 `public/store/` 复制成一个仓库，push 到 Pages / Netlify / Vercel /
+  对象存储，在商店弹窗填 `https://你的域名/catalog.json`。
+- **跨域**：静态服务器要返回 `Access-Control-Allow-Origin: *`；GitHub Pages / Netlify
+  默认允许，nginx / 对象存储通常要手动加。
+- **内网**：`http://10.0.0.12/store/catalog.json` 即可，不强制 HTTPS（公网建议 HTTPS）。
+
+完整部署片段、目录字段表、信任边界和版本策略见 [docs/store.md](docs/store.md)。
+
+## 5. 数据结构（schema v5）
 
 ```json
 {
   "app": "bitmap-studio",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "exportedAt": "2026-11-29T02:00:00.000Z",
   "activeId": "bm_x1",
   "groups": [
@@ -199,29 +288,30 @@
 设计上的几个硬约束：
 
 - **位置只存 `startBit + width`**，行列、颜色、显示顺序全部派生，避免两份真相。
-- **一个字段不允许跨 DW 行**：跨寄存器字段没有物理意义，直接判错而不是给个警告。
+- **一个字段不允许跨行**：跨寄存器字段没有物理意义，直接判错而不是给个警告。
 - **地址不落盘**：位图的地址由「文件夹基址 + 顺序 + 行数」算出来，只有锁定的位图才在
   `base` 里写死，避免两份真相互相打架。
-- **只认一种格式**：`parseDoc()` 严格校验 schema v4，不认识的输入直接报错并给出原因，
-  而不是猜着修——宁可拒绝，也不生成半份错误的寄存器描述。
+- **导出固定 v5**：`parseDoc()` 校验 3 / 4 / 5 的旧文件（v3/v4 按当前结构解释）；
+  但不认识的版本直接报错并给出原因，而不是猜着修——宁可拒绝，也不生成半份错误的寄存器描述。
 
-## 5. 开发
+## 6. 开发
 
 ```bash
 npm install        # 装依赖（Node 22+）
 npm run dev        # Vite 开发服务器，热更新
 npm run typecheck  # tsc --noEmit
-npm run build      # tsc -b && vite build → dist/index.html（单文件，约 391 KB）
-npm test           # 构建 + jsdom 冒烟(29) / 端到端(35) 测试
+npm run build      # tsc -b && vite build → dist/index.html（单文件，约 420 KB）
+npm test           # 商店校验 + 构建 + jsdom 冒烟 / 端到端 / 面板宽度测试
 ```
 
 构建产物只有一个文件，`vite-plugin-singlefile` 会把 JS/CSS 全部内联进 `index.html`，
 所以可以直接双击、丢内网共享盘、塞进 U 盘，或者放到任意静态托管上。
 
 ```
+public/store/   官方定义商店：catalog、packs、schema、verify.mjs、README
 src/
   model/      纯数据层：类型、位运算、几何、校验、序列化（无 React 依赖）
-  store/      useReducer 状态机：撤销栈、自动保存、所有编辑动作
+  store/      useReducer 状态机 + 商店协议（catalog.ts：URL / 拉取 / 哈希 / 校验）
   ui/         BitGrid 画布、Inspector、BottomPanel、Library、对话框、组件库
   styles/     单份主题 CSS（浅色企业工具风）
 scripts/
@@ -230,6 +320,8 @@ scripts/
   e2e.mjs            位图切换 / 新建 / 模板 / 缩放 / 位序 / 解码 / 解析 / 导入（35 项）
   audit.mjs          CSS 类名与图标覆盖率静态检查
   cdp.mjs            极简 CDP 驱动，用于真实浏览器交互验证
+  store-check.mjs    定义商店目录 / 安装 / 错误态的回归脚本（13 项）
+  layout-check.mjs   左右面板拖拽 / 键盘微调 / 双击恢复 / 持久化（9 项）
   feature-check.mjs  分享只读链接 / 接管 / 位翻转调试的回归脚本
   tree-check.mjs     文件夹树 / 地址链 / 拖动 / 锁定 / 删除确认 / 折叠 / 搜索 / 行交互 / 层级路径的回归脚本（33 项）
   parse-check.mjs    解析器的单值 / 歧义 / 批量分组 / 名称匹配 / 写入回归脚本
@@ -244,11 +336,15 @@ scripts/
 **每次 push 到 `main`**，GitHub Actions 会重新构建、跑完两套测试，再把 `dist/`
 发布到 GitHub Pages —— 线上页面永远等于当前 `main` 的源码。
 
-## 6. 已知边界
+## 7. 已知边界
 
 - 不支持导入 SVD / SystemRDL，也不生成 C 头文件；应用内只认 JSON（要转 C 见
   `examples/json2h.py`，那是外挂脚本，不属于应用功能）。
 - 单份文档活在当前浏览器，没有云同步 / 协作。
+- 商店是静态 JSON，没有账号、审核与强制签名；`sha256` 可选，只适合“信任你所填地址”的场景。
+  企业分发建议在商店外再加 git 审核、CI 校验和内网镜像。
+- 默认商店依赖 `dist/store/` 与 `index.html` 一起发布；只分发单个 HTML 时商店不可用，
+  但编辑 / 导入 / 导出 / 分享链接都不受影响。
 - 分享链接把整份文档塞进 URL：2 个 32 位寄存器约 1.1 KB，位数多了链接会变长
   （超过 6000 字符时对话框会建议改用导出 JSON）。本地 `file://` 打开时，接收方
   需要先拿到同一个 `index.html`。

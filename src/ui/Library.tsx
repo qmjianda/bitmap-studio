@@ -26,7 +26,7 @@ function uniqueName(used: string[], base: string): string {
 }
 
 function nextGroupBase(doc: { groups: Group[]; bitmaps: Bitmap[] }): string {
-  const slots = layoutAll({ ...doc, schemaVersion: 4, activeId: null } as never);
+  const slots = layoutAll({ ...doc, schemaVersion: 5, activeId: null } as never);
   const last = slots.reduce<bigint>((max, s) => (s.end > max ? s.end : max), 0x40000000n);
   return formatAddr(align4(last));
 }
@@ -622,7 +622,7 @@ export function Library() {
 
       <div className="side-foot">
         <span className="side-dot" />
-        本地自动保存 · schema v4
+        本地自动保存 · schema v5
       </div>
 
       {menu ? <Menu at={{ x: menu.x, y: menu.y }} items={menuItems} onClose={() => setMenu(null)} /> : null}

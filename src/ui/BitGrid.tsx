@@ -819,7 +819,7 @@ export function BitGrid() {
             return (
               <div className={`grid-row ${rowHovered ? 'is-hover' : ''}`} key={row} style={{ height: rowH }}>
                 <div className="row-label" style={{ width: LABEL_W, height: rowH }}>
-                  <span className="row-name">DW{row}</span>
+                  <span className="row-name">{bitmap.bitsPerRow === 64 ? 'QWORD' : 'DW'}{row}</span>
                   <span className="row-addr">{addr[row]}</span>
                 </div>
                 <div className="row-cells" style={{ width: bitmap.bitsPerRow * cell, height: rowH }}>

@@ -233,7 +233,7 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
       dispatch({
         t: 'notice',
         notice: makeNotice(
-          `${broken} 个字段在当前布局下越界或被 DW 边界截断`,
+          `${broken} 个字段在当前布局下越界或被行边界截断`,
           'error',
           '撤销',
           () => dispatch({ t: 'undo' }),
@@ -317,7 +317,7 @@ function BitmapProps({ bitmap }: { bitmap: Bitmap }) {
 
       <section className="insp-section">
         <h3>布局</h3>
-        <FieldRow label="每行位数" hint="一个 DW = 一排单元格">
+        <FieldRow label="每行位数" hint="32 位 = 一个 DW，64 位 = 一个 QWORD">
           <Segmented
             value={String(bitmap.bitsPerRow)}
             options={BITS_PER_ROW_OPTIONS.map((n) => ({ value: String(n), label: `${n}` }))}
@@ -444,7 +444,7 @@ function FieldProps({ field, bitmap, focusTick }: { field: Field; bitmap: Bitmap
     const r = Math.floor(startBit / bpr);
     if (startBit < 0) return;
     if (r !== row) {
-      setGeomErr('字段必须留在同一行（DW）内');
+      setGeomErr('字段必须留在同一行内');
       return;
     }
     if (startBit + w > rowStart + bpr) {
@@ -520,7 +520,7 @@ function FieldProps({ field, bitmap, focusTick }: { field: Field; bitmap: Bitmap
           </FieldRow>
         </div>
         <p className="insp-hint">
-          DW{row} · 第 {rect.col + 1}–{rect.col + rect.span} 列
+          {bitmap.bitsPerRow === 64 ? 'QWORD' : 'DW'}{row} · 第 {rect.col + 1}–{rect.col + rect.span} 列
           {geomErr ? <span className="insp-err"> · {geomErr}</span> : null}
         </p>
       </section>

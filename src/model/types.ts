@@ -26,7 +26,7 @@ export interface Bitmap {
   desc: string;
   /** 锁定地址 '0x…'；null 表示跟着所在文件夹的顺序自动排 */
   base: string | null;
-  bitsPerRow: 8 | 16 | 32;
+  bitsPerRow: 8 | 16 | 32 | 64;
   rows: number;
   bitOrder: BitOrder;
   /** 寄存器当前值，'0x…' 规范形式 */
@@ -79,4 +79,4 @@ export const ACCESS_META: Record<AccessType, { label: string; hint: string }> = 
   W1C: { label: 'W1C', hint: '写 1 清零' },
 };
 
-export const BITS_PER_ROW_OPTIONS: Array<Bitmap['bitsPerRow']> = [8, 16, 32];
+export const BITS_PER_ROW_OPTIONS: Array<Bitmap['bitsPerRow']> = [8, 16, 32, 64];

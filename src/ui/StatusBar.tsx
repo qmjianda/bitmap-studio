@@ -68,7 +68,7 @@ export function StatusBar({ onHelp }: { onHelp: () => void }) {
       </span>
       <span className="sb-sep" />
       <span className="sb-item sb-dim" title="文档格式版本">
-        schema v4
+        schema v5
       </span>
       <IconButton icon="help" label="快捷键与帮助（F1）" size="sm" onClick={onHelp} />
     </footer>

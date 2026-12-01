@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { formatAddr } from '../model/doc';
 import { useEditor } from '../store/editor';
 import { useView } from './view';
@@ -8,10 +9,19 @@ import { Inspector } from './Inspector';
 import { StatusBar } from './StatusBar';
 import { ConfirmDelete, ExportDialog, HelpDialog, ImportDialog, ShareDialog } from './dialogs';
 import { ParseDialog } from './ParseDialog';
+import { StoreDialog } from './StoreDialog';
 import { clearShareHash, decodeShareDoc, readSharePayload } from '../share';
 import { Button } from './primitives';
+import { PanelResizer } from './PanelResizer';
+import {
+  clampPanelWidth,
+  defaultPanelWidths,
+  loadPanelWidths,
+  PANEL_LIMITS,
+  savePanelWidths,
+} from './panelLayout';
 
-type DialogKind = 'export' | 'import' | 'help' | 'share' | 'parse' | null;
+type DialogKind = 'export' | 'import' | 'help' | 'share' | 'parse' | 'store' | null;
 
 const isTyping = (el: EventTarget | null): boolean => {
   const node = el as HTMLElement | null;
@@ -26,6 +36,45 @@ export function App() {
   const groupName = group ? group.name : '';
   const { setZoom, zoom } = useView();
   const [dialog, setDialog] = useState<DialogKind>(null);
+  const [panels, setPanels] = useState(loadPanelWidths);
+
+  /* ------------------------- 左右面板宽度 ------------------------- */
+  useEffect(() => {
+    const timer = window.setTimeout(() => savePanelWidths(panels), 180);
+    return () => window.clearTimeout(timer);
+  }, [panels]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPanels((cur) => {
+        const library = clampPanelWidth('left', cur.library, cur.inspector);
+        const inspector = clampPanelWidth('right', cur.inspector, library);
+        return library === cur.library && inspector === cur.inspector ? cur : { library, inspector };
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const resetPanelWidth = (side: 'left' | 'right') => {
+    const defaults = defaultPanelWidths();
+    setPanels((cur) =>
+      side === 'left'
+        ? { ...cur, library: clampPanelWidth('left', defaults.library, cur.inspector) }
+        : { ...cur, inspector: clampPanelWidth('right', defaults.inspector, cur.library) },
+    );
+  };
+
+  const setPanelWidth = (side: 'left' | 'right', width: number) => {
+    setPanels((cur) => {
+      if (side === 'left') {
+        const library = clampPanelWidth('left', width, cur.inspector);
+        return library === cur.library ? cur : { ...cur, library };
+      }
+      const inspector = clampPanelWidth('right', width, cur.library);
+      return inspector === cur.inspector ? cur : { ...cur, inspector };
+    });
+  };
 
   /* -------------------- 全局快捷键（画布之外的兜底入口） -------------------- */
   useEffect(() => {
@@ -146,6 +195,9 @@ export function App() {
         </div>
 
         <div className="topbar-actions">
+          <Button size="sm" icon="layers" onClick={() => setDialog('store')} title="定义商店：安装共享的位图定义包">
+            商店
+          </Button>
           <Button size="sm" icon="upload" onClick={() => setDialog('import')} title="导入 JSON (Ctrl+O)">
             导入
           </Button>
@@ -177,9 +229,33 @@ export function App() {
         </div>
       ) : null}
 
-      <div className="app-body">
+      <div
+        className="app-body"
+        style={
+          {
+            '--library-w': `${panels.library}px`,
+            '--inspector-w': `${panels.inspector}px`,
+          } as CSSProperties
+        }
+      >
         <Library />
+        <PanelResizer
+          side="left"
+          width={panels.library}
+          min={PANEL_LIMITS.left.min}
+          max={PANEL_LIMITS.left.max}
+          onChange={(width) => setPanelWidth('left', width)}
+          onReset={() => resetPanelWidth('left')}
+        />
         <Canvas />
+        <PanelResizer
+          side="right"
+          width={panels.inspector}
+          min={PANEL_LIMITS.right.min}
+          max={PANEL_LIMITS.right.max}
+          onChange={(width) => setPanelWidth('right', width)}
+          onReset={() => resetPanelWidth('right')}
+        />
         <Inspector />
       </div>
 
@@ -187,6 +263,7 @@ export function App() {
 
       <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
       <ImportDialog open={dialog === 'import'} onClose={() => setDialog(null)} />
+      <StoreDialog open={dialog === 'store'} onClose={() => setDialog(null)} />
       <ShareDialog open={dialog === 'share'} onClose={() => setDialog(null)} />
       <ParseDialog open={dialog === 'parse'} onClose={() => setDialog(null)} />
       <HelpDialog open={dialog === 'help'} onClose={() => setDialog(null)} />

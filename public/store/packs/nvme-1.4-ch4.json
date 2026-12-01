@@ -1,0 +1,990 @@
+{
+  "app": "bitmap-studio",
+  "schemaVersion": 5,
+  "exportedAt": "2026-12-01T00:00:00.000Z",
+  "pack": {
+    "id": "nvme-1.4-ch4",
+    "name": "NVMe 1.4 第 4 章 · 数据结构",
+    "version": "2.0.0",
+    "summary": "NVMe 1.4 第 4 章的 64 位结构图：SQE、CQE、PRP、SGL 与列表项，12 张图逐位对照。",
+    "author": "BitMap Studio",
+    "license": "MIT",
+    "source": "NVM Express Base Specification 1.4, Chapter 4",
+    "updatedAt": "2026-12-01",
+    "tags": [
+      "nvme",
+      "storage",
+      "pcie",
+      "spec"
+    ]
+  },
+  "activeId": "bm_sqe",
+  "groups": [
+    {
+      "id": "g_sqe",
+      "name": "4.2 提交队列条目（SQE）",
+      "base": "0x0",
+      "items": [
+        "bm_sqe"
+      ]
+    },
+    {
+      "id": "g_cqe",
+      "name": "4.6 完成队列条目（CQE）",
+      "base": "0x0",
+      "items": [
+        "bm_cqe"
+      ]
+    },
+    {
+      "id": "g_prp",
+      "name": "4.3 PRP 条目",
+      "base": "0x0",
+      "items": [
+        "bm_prp"
+      ]
+    },
+    {
+      "id": "g_sgl",
+      "name": "4.4 SGL 通用描述符",
+      "base": "0x0",
+      "items": [
+        "bm_sgl_generic"
+      ]
+    },
+    {
+      "id": "g_sgl_data",
+      "name": "4.4 SGL 数据块 / 段",
+      "base": "0x0",
+      "items": [
+        "bm_sgl_data",
+        "bm_sgl_segment",
+        "bm_sgl_last"
+      ]
+    },
+    {
+      "id": "g_sgl_special",
+      "name": "4.4 SGL 特殊描述符",
+      "base": "0x0",
+      "items": [
+        "bm_sgl_bit_bucket",
+        "bm_sgl_keyed",
+        "bm_sgl_transport"
+      ]
+    },
+    {
+      "id": "g_lists",
+      "name": "4.10 / 4.11 列表项",
+      "base": "0x0",
+      "items": [
+        "bm_ns_list",
+        "bm_ctrl_list"
+      ]
+    }
+  ],
+  "bitmaps": [
+    {
+      "id": "bm_sqe",
+      "name": "NVME_SQE",
+      "desc": "64 字节提交队列条目（SQE）。命令由主机写入 SQ，控制器按 SQHD 取指执行。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 8,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_sqe_opc",
+          "name": "OPC",
+          "startBit": 0,
+          "width": 8,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "操作码。具体含义由命令集（Admin、NVM、其它）决定。",
+          "enums": "DELETE_IO_SQ=0x00\nCREATE_IO_SQ=0x01\nGET_LOG_PAGE=0x02\nDELETE_IO_CQ=0x04\nCREATE_IO_CQ=0x05\nIDENTIFY=0x06\nABORT=0x08\nSET_FEATURES=0x09\nGET_FEATURES=0x0A\nASYNC_EVENT_REQUEST=0x0C\nNS_MANAGEMENT=0x0D\nFW_COMMIT=0x0E\nFW_IMAGE_DOWNLOAD=0x0F\nDEVICE_SELF_TEST=0x10\nNS_ATTACHMENT=0x11\nKEEP_ALIVE=0x15\nDIRECTIVE_SEND=0x18\nDIRECTIVE_RECEIVE=0x19\nVIRTUALIZATION_MGMT=0x1A\nNVME_MI_SEND=0x1C\nNVME_MI_RECEIVE=0x1D\nCAPACITY_MGMT=0x1E\nLOCKDOWN=0x1F\nCLEAR_FW_IMAGE=0x20"
+        },
+        {
+          "id": "f_sqe_fuse",
+          "name": "FUSE",
+          "startBit": 8,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "融合操作标志：00 普通，01 首个，10 第二个，11 保留。",
+          "enums": "NORMAL=0x0\nFIRST=0x1\nSECOND=0x2\nRESERVED=0x3"
+        },
+        {
+          "id": "f_sqe_rsvd0",
+          "name": "RSVD_0",
+          "startBit": 10,
+          "width": 4,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_psdt",
+          "name": "PSDT",
+          "startBit": 14,
+          "width": 2,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "PRP/SGL 数据指针类型。",
+          "enums": "PRP=0x0\nSGL_MPTR=0x1\nSGL_DESCRIPTOR=0x2\nRESERVED=0x3"
+        },
+        {
+          "id": "f_sqe_cid",
+          "name": "CID",
+          "startBit": 16,
+          "width": 16,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令标识，由主机分配，完成时原样回传。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_nsid",
+          "name": "NSID",
+          "startBit": 32,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命名空间标识；FFFFFFFFh 表示广播到所有命名空间。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_rsvd1",
+          "name": "RSVD_1",
+          "startBit": 64,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留（CDW2）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_rsvd2",
+          "name": "RSVD_2",
+          "startBit": 96,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留（CDW3）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_mptr_low",
+          "name": "MPTR",
+          "startBit": 128,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "元数据指针（64 位）；仅元数据非交织时有效。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_prp1_low",
+          "name": "PRP1",
+          "startBit": 192,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "PRP 条目 1，或 SGL 段/描述符地址（64 位）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_prp2_low",
+          "name": "PRP2",
+          "startBit": 256,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "PRP 条目 2，或 128 位 SGL 数据指针的高 64 位。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw10",
+          "name": "CDW10",
+          "startBit": 320,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 10。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw11",
+          "name": "CDW11",
+          "startBit": 352,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 11。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw12",
+          "name": "CDW12",
+          "startBit": 384,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 12。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw13",
+          "name": "CDW13",
+          "startBit": 416,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 13。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw14",
+          "name": "CDW14",
+          "startBit": 448,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 14。",
+          "enums": ""
+        },
+        {
+          "id": "f_sqe_cdw15",
+          "name": "CDW15",
+          "startBit": 480,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "命令特定双字 15。",
+          "enums": ""
+        }
+      ]
+    },
+    {
+      "id": "bm_cqe",
+      "name": "NVME_CQE",
+      "desc": "16 字节完成队列条目（CQE）。控制器写回命令结果、SQHD 与状态字段。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_cqe_dw0",
+          "name": "DW0",
+          "startBit": 0,
+          "width": 32,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "命令特定结果（DW0）。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_rsvd",
+          "name": "RSVD",
+          "startBit": 32,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留（DW1）。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_sqhd",
+          "name": "SQHD",
+          "startBit": 64,
+          "width": 16,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "提交队列头指针（SQ Head Pointer）。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_sqid",
+          "name": "SQID",
+          "startBit": 80,
+          "width": 16,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "提交队列标识。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_cid",
+          "name": "CID",
+          "startBit": 96,
+          "width": 16,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "命令标识，回显 SQE 中的 CID。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_p",
+          "name": "P",
+          "startBit": 112,
+          "width": 1,
+          "type": "flag",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "阶段标记（Phase Tag）；队列每绕回一圈翻转。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_sc",
+          "name": "SC",
+          "startBit": 113,
+          "width": 8,
+          "type": "enum",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "状态码（Status Code）。",
+          "enums": "SUCCESS=0x00\nINVALID_COMMAND_OPCODE=0x01\nINVALID_FIELD=0x02\nCOMMAND_ID_CONFLICT=0x03\nDATA_TRANSFER_ERROR=0x04\nINTERNAL_ERROR=0x06\nABORT_REQUESTED=0x07\nINVALID_NAMESPACE_OR_FORMAT=0x0B\nPRP_OFFSET_INVALID=0x13\nLBA_OUT_OF_RANGE=0x80\nCAPACITY_EXCEEDED=0x81\nNAMESPACE_NOT_READY=0x82\nRESERVATION_CONFLICT=0x83\nFORMAT_IN_PROGRESS=0x84"
+        },
+        {
+          "id": "f_cqe_sct",
+          "name": "SCT",
+          "startBit": 121,
+          "width": 3,
+          "type": "enum",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "状态码类型（Status Code Type）。",
+          "enums": "GENERIC=0x0\nCOMMAND_SPECIFIC=0x1\nMEDIA_DATA_INTEGRITY=0x2\nPATH_RELATED=0x3\nVENDOR_SPECIFIC=0x7"
+        },
+        {
+          "id": "f_cqe_crd",
+          "name": "CRD",
+          "startBit": 124,
+          "width": 2,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "命令重试延迟（Command Retry Delay）。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_m",
+          "name": "M",
+          "startBit": 126,
+          "width": 1,
+          "type": "flag",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "更多状态（More）；与 SCT/SC 组合表示附加状态。",
+          "enums": ""
+        },
+        {
+          "id": "f_cqe_dnr",
+          "name": "DNR",
+          "startBit": 127,
+          "width": 1,
+          "type": "flag",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "请勿重试（Do Not Retry）。",
+          "enums": ""
+        }
+      ]
+    },
+    {
+      "id": "bm_prp",
+      "name": "NVME_PRP_ENTRY",
+      "desc": "8 字节 PRP 条目。低 n 位是页内偏移，其余位是页基地址；非首个条目偏移必须为 0。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 1,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_prp_offset",
+          "name": "OFFSET",
+          "startBit": 0,
+          "width": 12,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "页内偏移。4 KiB 页时占 11:0；8 KiB 页时占 12:0。非首个 PRP 条目必须为 0。",
+          "enums": ""
+        },
+        {
+          "id": "f_prp_pba_low",
+          "name": "PBA",
+          "startBit": 12,
+          "width": 52,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "页基地址（Page Base Address），位于 63:12；页内偏移在 11:0。",
+          "enums": ""
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_generic",
+      "name": "NVME_SGL_GENERIC",
+      "desc": "16 字节 SGL 通用描述符。高 4 位是类型，低 4 位是子类型，其余字节随类型变化。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_sgl_bytes03",
+          "name": "BYTES_3_0",
+          "startBit": 0,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "描述符字节 3:0（类型相关）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_bytes47",
+          "name": "BYTES_7_4",
+          "startBit": 32,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "描述符字节 7:4（类型相关）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_bytes811",
+          "name": "BYTES_11_8",
+          "startBit": 64,
+          "width": 32,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "描述符字节 11:8（类型相关）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_bytes1213",
+          "name": "BYTES_13_12",
+          "startBit": 96,
+          "width": 16,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "描述符字节 13:12（类型相关）。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_rsvd14",
+          "name": "RSVD_14",
+          "startBit": 112,
+          "width": 8,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留字节 14。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "类型：0 数据块、1 位桶、2 段、3 末段、4 键控数据块、5 传输数据块、F 厂商。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_data",
+      "name": "NVME_SGL_DATA_BLOCK",
+      "desc": "SGL 数据块描述符：地址 + 长度，指向一段主机内存。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "bm_sgl_data_addr_low",
+          "name": "ADDRESS",
+          "startBit": 0,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据块/段地址（64 位）。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_data_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据长度（字节）；段/末段必须非 0 且为 16 的倍数。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_data_rsvd",
+          "name": "RSVD",
+          "startBit": 96,
+          "width": 24,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "SGL_TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符类型。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SGL_SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_segment",
+      "name": "NVME_SGL_SEGMENT",
+      "desc": "SGL 段描述符：指向下一段 SGL 描述符数组；长度必须非 0 且为 16 的倍数。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "bm_sgl_segment_addr_low",
+          "name": "ADDRESS",
+          "startBit": 0,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据块/段地址（64 位）。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_segment_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据长度（字节）；段/末段必须非 0 且为 16 的倍数。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_segment_rsvd",
+          "name": "RSVD",
+          "startBit": 96,
+          "width": 24,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "SGL_TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符类型。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SGL_SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_last",
+      "name": "NVME_SGL_LAST_SEGMENT",
+      "desc": "SGL 末段描述符：指向最后一段 SGL 描述符数组。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "bm_sgl_last_addr_low",
+          "name": "ADDRESS",
+          "startBit": 0,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据块/段地址（64 位）。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_last_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据长度（字节）；段/末段必须非 0 且为 16 的倍数。",
+          "enums": ""
+        },
+        {
+          "id": "bm_sgl_last_rsvd",
+          "name": "RSVD",
+          "startBit": 96,
+          "width": 24,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "SGL_TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符类型。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SGL_SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_bit_bucket",
+      "name": "NVME_SGL_BIT_BUCKET",
+      "desc": "SGL 位桶描述符：只声明长度，数据写入后被丢弃。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_bb_rsvd0",
+          "name": "RSVD_0",
+          "startBit": 0,
+          "width": 64,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_bb_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "位桶长度（字节）。",
+          "enums": ""
+        },
+        {
+          "id": "f_bb_rsvd2",
+          "name": "RSVD",
+          "startBit": 96,
+          "width": 24,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "SGL_TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符类型。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SGL_SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_keyed",
+      "name": "NVME_SGL_KEYED_DATA_BLOCK",
+      "desc": "SGL 键控数据块描述符：地址 + 24 位长度 + 32 位键，长度最大 16 MiB-1。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_keyed_addr_low",
+          "name": "ADDRESS",
+          "startBit": 0,
+          "width": 64,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "数据块地址（64 位）。",
+          "enums": ""
+        },
+        {
+          "id": "f_keyed_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 24,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "键控数据块长度（24 位，最大 16 MiB-1）。",
+          "enums": ""
+        },
+        {
+          "id": "f_keyed_key_low",
+          "name": "KEY",
+          "startBit": 88,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "键（32 位，位于 bits 119:88）；长度最大 16 MiB-1。",
+          "enums": ""
+        },
+        {
+          "id": "f_keyed_subtype",
+          "name": "SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        },
+        {
+          "id": "f_keyed_type",
+          "name": "TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "类型固定为 4（键控数据块）。",
+          "enums": "KEYED_DATA_BLOCK=0x4"
+        }
+      ]
+    },
+    {
+      "id": "bm_sgl_transport",
+      "name": "NVME_SGL_TRANSPORT_DATA_BLOCK",
+      "desc": "SGL 传输数据块描述符：长度由传输层解释，数据搬运机制由具体传输定义。",
+      "base": null,
+      "bitsPerRow": 64,
+      "rows": 2,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_tdb_rsvd0",
+          "name": "RSVD_0",
+          "startBit": 0,
+          "width": 64,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_tdb_len",
+          "name": "LENGTH",
+          "startBit": 64,
+          "width": 32,
+          "type": "uint",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "传输数据块长度。",
+          "enums": ""
+        },
+        {
+          "id": "f_tdb_rsvd2",
+          "name": "RSVD",
+          "startBit": 96,
+          "width": 24,
+          "type": "reserved",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "保留。",
+          "enums": ""
+        },
+        {
+          "id": "f_sgl_type",
+          "name": "SGL_TYPE",
+          "startBit": 124,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符类型。",
+          "enums": "DATA_BLOCK=0x0\nBIT_BUCKET=0x1\nSEGMENT=0x2\nLAST_SEGMENT=0x3\nKEYED_DATA_BLOCK=0x4\nTRANSPORT_DATA_BLOCK=0x5\nVENDOR_SPECIFIC=0xF"
+        },
+        {
+          "id": "f_sgl_subtype",
+          "name": "SGL_SUBTYPE",
+          "startBit": 120,
+          "width": 4,
+          "type": "enum",
+          "access": "RW",
+          "reset": "0x0",
+          "desc": "SGL 描述符子类型：0 地址、1 偏移、A-F 传输层专用。",
+          "enums": "ADDRESS=0x0\nOFFSET=0x1\nTRANSPORT_SPECIFIC_A=0xA\nTRANSPORT_SPECIFIC_B=0xB\nTRANSPORT_SPECIFIC_C=0xC\nTRANSPORT_SPECIFIC_D=0xD\nTRANSPORT_SPECIFIC_E=0xE\nTRANSPORT_SPECIFIC_F=0xF"
+        }
+      ]
+    },
+    {
+      "id": "bm_ns_list",
+      "name": "NVME_NAMESPACE_LIST_ENTRY",
+      "desc": "命名空间列表项：4 字节 NSID，未使用项填 0；项 0 是最低 NSID。",
+      "base": null,
+      "bitsPerRow": 32,
+      "rows": 1,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_ns_nsid",
+          "name": "NSID",
+          "startBit": 0,
+          "width": 32,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "命名空间标识；未使用项填 0。",
+          "enums": ""
+        }
+      ]
+    },
+    {
+      "id": "bm_ctrl_list",
+      "name": "NVME_CONTROLLER_LIST_ENTRY",
+      "desc": "控制器列表项：2 字节控制器标识；列表开头另有 2 字节 Number of Identifiers。",
+      "base": null,
+      "bitsPerRow": 16,
+      "rows": 1,
+      "bitOrder": "msb",
+      "value": "0x0",
+      "fields": [
+        {
+          "id": "f_ctrl_ncid",
+          "name": "NCID",
+          "startBit": 0,
+          "width": 16,
+          "type": "uint",
+          "access": "RO",
+          "reset": "0x0",
+          "desc": "NVM 子系统内唯一的控制器标识。",
+          "enums": ""
+        }
+      ]
+    }
+  ]
+}
